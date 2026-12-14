@@ -1,0 +1,554 @@
+<!DOCTYPE html>
+<html lang="ko" data-wide>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f8f5ee">
+<meta name="color-scheme" content="light dark">
+<title>라이프스터디</title>
+<link rel="manifest" href="./manifest.json">
+<link rel="icon" href="./icons/icon-192.png">
+<link rel="apple-touch-icon" href="./icons/icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="라이프스터디">
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+<style>
+  :root{
+    --bg:#f8f5ee; --ink:#1e1b16; --muted:#6b6459; --line:#e3dccd;
+    --accent:#2d6a4f; --accent-soft:#e9f1ec; --pill:#1e1b16;
+    --read-h:17.6px;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{
+      --bg:#161719; --ink:#ece8df; --muted:#9e9990; --line:#2b2c30;
+      --accent:#63b48c; --accent-soft:#1e2a24; --pill:#ece8df;
+    }
+  }
+  *{box-sizing:border-box; -webkit-tap-highlight-color:transparent}
+  html,body{margin:0; padding:0}
+  body{
+    background:var(--bg); color:var(--ink);
+    font-family:"Pretendard Variable",Pretendard,-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;
+    font-size:16px; line-height:1.5; letter-spacing:-0.01em;
+    -webkit-text-size-adjust:100%;
+    overscroll-behavior-y:contain;
+  }
+  button{font:inherit; color:inherit; background:none; border:0; padding:0; cursor:pointer}
+  a{color:inherit; text-decoration:none}
+  .wrap{max-width:640px; margin:0 auto; padding:0 22px}
+  @media (min-width:720px){
+    .wrap{max-width:700px; padding:0 32px}
+    :root{--read-h:18.4px}
+  }
+
+  /* ---------- home ---------- */
+  .top{padding:28px 0 18px}
+  .top h1{margin:0; font-size:21px; font-weight:600; letter-spacing:-0.02em}
+  .top .sub{margin:6px 0 0; font-size:13px; color:var(--muted); letter-spacing:0;
+            display:flex; justify-content:space-between; align-items:baseline; gap:8px}
+  .top .sub b{color:var(--accent); font-weight:700}
+  .pbar{height:4px; border-radius:2px; background:var(--line); margin:9px 0 0; overflow:hidden}
+  .pbar > span{display:block; height:100%; background:var(--accent); border-radius:2px}
+  .tab-prog{padding:11px 0 6px; border-bottom:1px solid var(--line)}
+  .tab-prog .tp-row{display:flex; justify-content:space-between; align-items:baseline; gap:8px;
+                    font-size:12.5px; color:var(--muted); letter-spacing:0}
+  .tab-prog .tp-row b{color:var(--accent); font-weight:700}
+
+  .recent{display:block; border:1px solid var(--line); border-left:3px solid var(--accent);
+          border-radius:4px; padding:14px 16px 13px; margin:0 0 24px;
+          background:var(--accent-soft); width:100%; text-align:left}
+  .recent:active{opacity:.88}
+  .recent .lbl{font-size:11.5px; font-weight:600; letter-spacing:0.06em; color:var(--accent); margin:0 0 6px}
+  .recent .rn{font-size:12.5px; color:var(--muted); letter-spacing:0}
+  .recent .rt{font-size:15.5px; font-weight:600; margin:3px 0 0; line-height:1.4;
+              display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden}
+  .recent .go{font-size:12.5px; font-weight:600; color:var(--accent); margin:9px 0 0}
+
+  .tabs{display:flex; gap:24px; border-bottom:1px solid var(--line); margin:0 0 4px}
+  .tab{font-size:15px; color:var(--muted); padding:0 0 11px; position:relative; letter-spacing:0}
+  .tab.on{color:var(--ink); font-weight:600}
+  .tab.on::after{content:""; position:absolute; left:0; right:0; bottom:-1px; height:1.5px; background:var(--ink)}
+
+  .books{list-style:none; margin:0; padding:0 0 calc(40px + env(safe-area-inset-bottom))}
+  .bk{display:flex; align-items:center; gap:12px; padding:11px 0;
+      border-bottom:1px solid var(--line); position:relative}
+  .bk .nm{flex:1; min-width:0; font-size:16px; letter-spacing:-0.01em;
+          white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+  .bk .ct{font-size:12.5px; color:var(--muted); letter-spacing:0; flex:none; font-variant-numeric:tabular-nums}
+  .bk .ct.started{color:var(--accent); font-weight:600}
+  .bk .ct.done{color:var(--accent); font-weight:700}
+  .bk .bar{position:absolute; left:0; bottom:-1px; height:2.5px; background:var(--accent); opacity:.85}
+  .bk:active .nm{color:var(--accent)}
+
+  /* ---------- book ---------- */
+  .hdr{position:sticky; top:0; z-index:5; background:var(--bg);
+       padding:calc(14px + env(safe-area-inset-top)) 0 0; border-bottom:1px solid var(--line)}
+  .hdr .row{display:flex; align-items:center; gap:10px; padding-bottom:8px}
+  .icobtn{width:34px; height:34px; margin-left:-8px; display:flex; align-items:center; justify-content:center;
+          font-size:19px; color:var(--ink); flex:none}
+  .hdr .ttl{flex:1; min-width:0; font-size:16.5px; font-weight:600; letter-spacing:-0.02em;
+            white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+  .hdr .cnt{font-size:12.5px; color:var(--muted); letter-spacing:0; flex:none}
+  .hdr .tools{display:flex; justify-content:flex-end; padding:0 0 7px; margin-top:-2px}
+  .upto{font-size:12.5px; color:var(--muted); letter-spacing:0; padding:2px 0}
+  .upto:active{color:var(--accent)}
+
+  .upto-bar{display:flex; align-items:center; gap:8px; padding:0 0 11px; margin-top:-2px}
+  .upto-bar.hide{display:none}
+  .upto-bar input{width:64px; padding:6px 8px; font-size:14px; letter-spacing:0; color:var(--ink);
+                  background:transparent; border:1px solid var(--line); border-radius:2px; text-align:center}
+  .upto-bar input:focus{outline:none; border-color:var(--accent)}
+  .upto-bar span{font-size:13px; color:var(--muted); letter-spacing:0}
+  .upto-bar button{font-size:13px; color:var(--accent); letter-spacing:0; padding:4px 2px}
+
+  .list{list-style:none; margin:0; padding-bottom:calc(48px + env(safe-area-inset-bottom))}
+  .mi{display:flex; align-items:center; gap:8px; border-bottom:1px solid var(--line); margin:0; padding:0}
+  .mi-main{flex:1; min-width:0; display:flex; gap:12px; align-items:center; text-align:left;
+           padding:10px 0}
+  .mi .num{font-size:12px; color:var(--muted); letter-spacing:0; flex:none; min-width:24px;
+           font-variant-numeric:tabular-nums}
+  .mi .ttl{flex:1; min-width:0; font-size:15px; line-height:1.35; letter-spacing:-0.01em}
+  .mi .ttl.none{color:var(--muted)}
+  .mi.read .num{color:var(--accent)}
+  .ck{width:26px; height:26px; flex:none; display:flex; align-items:center; justify-content:center;
+      color:var(--line); font-size:14px}
+  .ck.on{color:var(--accent)}
+  .mi:active .ttl{color:var(--accent)}
+
+  /* ---------- reading ---------- */
+  .rprog{position:fixed; top:0; right:0; width:2px; height:0; background:var(--accent); opacity:.5; z-index:20}
+  .rhead{position:sticky; top:0; z-index:5; background:var(--bg); border-bottom:1px solid var(--line);
+         display:flex; align-items:center; gap:10px; padding:calc(12px + env(safe-area-inset-top)) 0 12px}
+  .rhead .meta{flex:1; min-width:0; font-size:12.5px; color:var(--muted); letter-spacing:0;
+               white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+  .rhead .meta b{color:var(--ink); font-weight:500}
+
+  .read-view{padding-bottom:calc(36px + env(safe-area-inset-bottom))}
+  .msghead{padding:30px 0 4px}
+  .msghead .n{font-size:12px; letter-spacing:0.06em; color:var(--muted); margin:0 0 9px}
+  .msghead h2{margin:0; font-size:20px; line-height:1.45; font-weight:600; letter-spacing:-0.02em}
+  .msghead .rule{width:26px; height:1px; background:var(--accent); opacity:.6; margin:18px 0 0}
+
+  .body{padding:26px 0 0; font-family:"Pretendard Variable",Pretendard,-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;
+        font-size:var(--read-h); line-height:1.85; letter-spacing:-0.01em; word-break:normal; overflow-wrap:break-word}
+  .body p{margin:0 0 1.05em}
+  .body .h1{font-family:"Pretendard Variable",Pretendard,sans-serif; font-weight:700; font-size:0.94em;
+            letter-spacing:-0.01em; margin:2.1em 0 0.75em; line-height:1.5}
+  .body .h2{font-family:"Pretendard Variable",Pretendard,sans-serif; font-weight:600; font-size:0.88em;
+            letter-spacing:-0.01em; margin:1.7em 0 0.55em; line-height:1.5}
+  .body .h3{font-family:"Pretendard Variable",Pretendard,sans-serif; font-weight:600; font-size:0.85em;
+            color:var(--muted); letter-spacing:0; margin:1.5em 0 0.5em; line-height:1.5}
+  .body .ref{font-family:"Pretendard Variable",Pretendard,sans-serif; font-size:12.5px; line-height:1.65; color:var(--muted);
+             letter-spacing:0; margin:0 0 1.9em; padding-left:11px; border-left:1.5px solid var(--line)}
+
+  .pager{display:flex; gap:10px; border-top:1px solid var(--line); margin-top:34px; padding-top:16px}
+  .pager a, .pager span{flex:1; min-width:0; font-size:13.5px; letter-spacing:-0.01em; padding:10px 0;
+                        line-height:1.4}
+  .pager a:active{color:var(--accent)}
+  .pager .nx{text-align:right}
+  .pager .off{color:var(--line)}
+  .pager em{display:block; font-style:normal; font-size:12px; color:var(--muted); letter-spacing:0}
+
+  .toast{position:fixed; left:50%; bottom:calc(28px + env(safe-area-inset-bottom)); transform:translate(-50%,8px);
+         background:var(--pill); color:var(--bg); font-size:12.5px; letter-spacing:0; padding:8px 15px;
+         border-radius:20px; opacity:0; pointer-events:none; transition:opacity .35s, transform .35s; z-index:30}
+  .toast.show{opacity:.92; transform:translate(-50%,0)}
+  .empty{padding:40px 0; color:var(--muted); font-size:14px; letter-spacing:0}
+</style>
+</head>
+<body>
+<div class="rprog" id="rprog" hidden></div>
+<div id="app"></div>
+<div class="toast" id="toast"></div>
+
+<script>
+(function(){
+  "use strict";
+
+  var LS_RECENT = "ls_recent";
+  var state = {books:[], byId:{}, tab:"ot", view:"home", bookId:null, book:null,
+               msgs:[], loadedId:null, num:null, msg:null, restoreY:0, marked:false};
+
+  /* ---------- helpers ---------- */
+  function esc(s){
+    return String(s == null ? "" : s).replace(/[&<>"']/g, function(c){
+      return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];
+    });
+  }
+  function readKey(id){ return "ls_read_" + id; }
+  function readSet(id){
+    try{
+      var v = JSON.parse(localStorage.getItem(readKey(id)) || "[]");
+      return Array.isArray(v) ? v : [];
+    }catch(e){ return []; }
+  }
+  function saveRead(id, arr){
+    localStorage.setItem(readKey(id), JSON.stringify(arr.slice().sort(function(a,b){return a-b;})));
+  }
+  function getRecent(){
+    try{ var v = JSON.parse(localStorage.getItem(LS_RECENT) || "null"); return v && v.b ? v : null; }
+    catch(e){ return null; }
+  }
+  function setRecent(o){ localStorage.setItem(LS_RECENT, JSON.stringify(o)); }
+  function fmt(n){ return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ","); }
+  function bookOf(id){ return state.byId[id] || null; }
+
+  /* read numbers of one book, limited to messages that exist */
+  function readCount(bookId, book){
+    var set = readSet(bookId);
+    if(!book) return 0;
+    var all = book.message_count;
+    var extra = 0, seen = {};
+    for(var i=0;i<set.length;i++){
+      var n = set[i];
+      if(n >= 1 && n <= all) { if(!seen[n]){ seen[n]=1; extra++; } }
+    }
+    return extra;
+  }
+
+  /* ---------- data ---------- */
+  var DATA = new URL("data/", document.baseURI).href;
+
+  function loadBooks(){
+    fetch(DATA + "books.json", {cache:"no-cache"}).then(function(r){ return r.json(); }).then(function(j){
+      state.books = (j && j.books) || []; done();
+    }).catch(function(){ state.books = []; done(); });
+    function done(){
+      state.books.forEach(function(b){ state.byId[b.id] = b; });
+      route();
+    }
+  }
+
+  function pctText(read, all){
+    if(!all || !read) return "0%";
+    var p = read / all * 100;
+    return (p >= 10 || p === Math.floor(p) ? p.toFixed(1) : p.toFixed(1)).replace(/\.0$/, "") + "%";
+  }
+  function progData(list){
+    var read = 0, all = 0;
+    list.forEach(function(b){ read += readCount(b.id, b); all += b.message_count; });
+    var pct = all ? (read / all * 100) : 0;
+    return {books:list.length, read:read, all:all, pct:pct, pctStr:pctText(read, all)};
+  }
+
+  /* ---------- home ---------- */
+  function renderHome(){
+    state.view = "home";
+    try{ var t = sessionStorage.getItem("ls_tab"); if(t === "ot" || t === "nt") state.tab = t; }catch(e){}
+    var recent = getRecent();
+    var tot = progData(state.books);
+    var tabBooks = state.books.filter(function(b){ return b.testament === state.tab; });
+    var tp = progData(tabBooks);
+    var tabName = state.tab === "ot" ? "구약" : "신약";
+
+    var html = '<div class="wrap"><header class="top"><h1>라이프스터디</h1>'
+      + '<p class="sub"><span>전체 ' + tot.books + '권 · ' + fmt(tot.read) + ' / ' + fmt(tot.all) + ' 읽음</span>'
+      + '<b>' + tot.pctStr + '</b></p>'
+      + '<div class="pbar"><span style="width:' + tot.pct.toFixed(2) + '%"></span></div></header>';
+
+    if(recent){
+      var b = bookOf(recent.b);
+      var bname = b ? b.name : (recent.bn || "");
+      var title = recent.t || "이어서 읽기";
+      var label = recent.n ? "메시지 " + recent.n : "부록";
+      html += '<a class="recent" href="#/r/' + esc(recent.b) + "/" + recent.n + '">'
+        + '<p class="lbl">최근 읽은 메시지</p>'
+        + '<p class="rn">' + esc(bname) + " · " + esc(label) + '</p>'
+        + '<p class="rt">' + esc(title) + '</p>'
+        + '<p class="go">이어서 읽기 →</p></a>';
+    }
+
+    html += '<nav class="tabs">'
+      + '<button class="tab' + (state.tab === "ot" ? " on" : "") + '" data-tab="ot">구약</button>'
+      + '<button class="tab' + (state.tab === "nt" ? " on" : "") + '" data-tab="nt">신약</button>'
+      + '</nav><ul class="books">';
+
+    tabBooks.forEach(function(b){
+      var r = readCount(b.id, b);
+      var pct = b.message_count ? Math.round(r / b.message_count * 100) : 0;
+      var full = r >= b.message_count;
+      html += '<li><a class="bk" href="#/b/' + esc(b.id) + '">'
+        + '<span class="nm">' + esc(b.name) + '</span>'
+        + '<span class="ct' + (full ? " done" : (r ? " started" : "")) + '">' + r + " / " + b.message_count + '</span>'
+        + (pct ? '<span class="bar" style="width:' + pct + '%"></span>' : '')
+        + '</a></li>';
+    });
+    html += '</ul></div>';
+    document.getElementById("app").innerHTML = html;
+    document.getElementById("rprog").hidden = true;
+    window.scrollTo(0, 0);
+
+    document.querySelectorAll(".tab").forEach(function(el){
+      el.addEventListener("click", function(){
+        state.tab = el.getAttribute("data-tab");
+        try{ sessionStorage.setItem("ls_tab", state.tab); }catch(e){}
+        renderHome();
+      });
+    });
+  }
+
+  /* ---------- book ---------- */
+  function showBook(bookId){
+    if(state.view === "read") saveScrollNow();
+    var b = bookOf(bookId);
+    if(!b){ location.hash = "#/"; return; }
+    state.view = "book"; state.bookId = bookId; state.book = b; state.tab = b.testament;
+    try{ sessionStorage.setItem("ls_tab", state.tab); }catch(e){}
+
+    var body = function(data){
+      state.msgs = (data && data.messages) || [];
+      state.loadedId = data ? bookId : null;
+      renderBook();
+    };
+    if(state.loadedId === bookId && state.msgs.length){
+      renderBook(); return;
+    }
+    document.getElementById("rprog").hidden = true;
+    document.getElementById("app").innerHTML = '<div class="wrap"><div class="empty">불러오는 중…</div></div>';
+    fetch(DATA + "books/" + encodeURIComponent(bookId) + ".json").then(function(r){ return r.json(); }).then(body)
+      .catch(function(){ body(null); });
+  }
+
+  function renderBook(keepScroll){
+    var b = state.book, msgs = state.msgs;
+    document.getElementById("rprog").hidden = true;
+    var r = readSet(b.id);
+    var has = {};
+    r.forEach(function(n){ has[n] = 1; });
+    var numbered = msgs.filter(function(m){ return !m.appendix; });
+    var readN = numbered.filter(function(m){ return has[m.num]; }).length;
+
+    var html = '<div class="hdr"><div class="wrap">'
+      + '<div class="row"><button class="icobtn" id="back" aria-label="뒤로">←</button>'
+      + '<span class="ttl">' + esc(b.name) + '</span>'
+      + '<span class="cnt" id="hcnt">' + readN + " / " + b.message_count + ' 읽음</span></div>'
+      + '<div class="tools"><button class="upto" id="uptoBtn">~번까지 읽음</button></div>'
+      + '<div class="upto-bar hide" id="uptoBar">'
+      + '<input id="uptoInput" type="number" inputmode="numeric" min="1" max="' + b.message_count + '" placeholder="번호">'
+      + '<span>번까지 읽음 표시</span><button id="uptoGo">적용</button></div>'
+      + '</div></div>';
+
+    html += '<ul class="list wrap">';
+    if(!msgs.length){
+      html += '<li class="empty">목록을 불러오지 못했습니다. 잠시 뒤에 다시 열어 주세요.</li>';
+    }
+    msgs.forEach(function(m){
+      var on = has[m.num];
+      var label = m.appendix ? "부록" : String(m.num);
+      var ttl = m.title ? esc(m.title) : (m.appendix ? "부록" : "메시지 " + m.num);
+      html += '<li class="mi' + (on ? " read" : "") + '" data-num="' + m.num + '">'
+        + '<a class="mi-main" href="#/r/' + esc(b.id) + "/" + m.num + '">'
+        + '<span class="num">' + esc(label) + '</span>'
+        + '<span class="ttl' + (m.title ? "" : " none") + '">' + ttl + '</span></a>'
+        + '<button class="ck' + (on ? " on" : "") + '" aria-label="읽음 표시"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3.5 8.5 6.5 11.5 12.5 4.5"/></svg></button></li>';
+    });
+    html += '</ul>';
+    document.getElementById("app").innerHTML = html;
+
+    var back = document.getElementById("back");
+    back.addEventListener("click", function(){ location.hash = "#/"; });
+
+    var bar = document.getElementById("uptoBar");
+    var input = document.getElementById("uptoInput");
+    document.getElementById("uptoBtn").addEventListener("click", function(){
+      bar.classList.toggle("hide");
+      if(!bar.classList.contains("hide")){ input.focus(); }
+    });
+    document.getElementById("uptoGo").addEventListener("click", function(){
+      var n = parseInt(input.value, 10);
+      if(!n || n < 1) return;
+      if(n > b.message_count) n = b.message_count;
+      var set = readSet(b.id);
+      var map = {};
+      set.forEach(function(x){ map[x] = 1; });
+      numbered.forEach(function(m){ if(m.num <= n) map[m.num] = 1; });
+      saveRead(b.id, Object.keys(map).map(Number));
+      renderBook(true);
+    });
+
+    document.querySelectorAll(".mi").forEach(function(li){
+      var num = Number(li.getAttribute("data-num"));
+      var ck = li.querySelector(".ck");
+      ck.addEventListener("click", function(ev){
+        ev.preventDefault();
+        var set = readSet(b.id);
+        var map = {};
+        set.forEach(function(x){ map[x] = 1; });
+        if(map[num]) delete map[num]; else map[num] = 1;
+        saveRead(b.id, Object.keys(map).map(Number));
+        li.classList.toggle("read");
+        ck.classList.toggle("on");
+        var cnt = document.getElementById("hcnt");
+        if(cnt){
+          var has2 = {}; readSet(b.id).forEach(function(x){ has2[x] = 1; });
+          var rn = numbered.filter(function(m){ return has2[m.num]; }).length;
+          cnt.textContent = rn + " / " + b.message_count + " 읽음";
+        }
+      });
+    });
+    if(!keepScroll) window.scrollTo(0, 0);
+  }
+
+  /* ---------- reading ---------- */
+  function showRead(bookId, num){
+    if(state.view === "read" && state.bookId === bookId && state.num === num) return;
+    if(state.view === "read") saveScrollNow();
+
+    var recent = getRecent();
+    state.restoreY = (recent && recent.b === bookId && Number(recent.n) === num) ? (recent.y || 0) : 0;
+    state.view = "read"; state.bookId = bookId; state.num = num; state.marked = false;
+
+    document.getElementById("app").innerHTML = '<div class="wrap"><div class="empty">불러오는 중…</div></div>';
+    fetch(DATA + "msgs/" + encodeURIComponent(bookId) + "/" + num + ".json").then(function(r){ return r.json(); })
+      .then(function(m){ if(m && m.error){ location.hash = "#/b/" + bookId; return; } state.msg = m; renderRead(); })
+      .catch(function(){ document.getElementById("app").innerHTML = '<div class="wrap"><div class="empty">메시지를 불러오지 못했습니다.</div></div>'; });
+  }
+
+  function renderRead(){
+    var m = state.msg;
+    var label = m.num ? "메시지 " + m.num : "부록";
+    var title = m.title || "";
+    var paras = (m.paragraphs || []).map(function(p){
+      var t = p[0], x = p[1];
+      return '<p class="' + esc(t) + '">' + esc(x) + '</p>';
+    }).join("");
+
+    var html = '<div class="rhead"><div class="wrap" style="display:flex;align-items:center;gap:10px">'
+      + '<button class="icobtn" id="back2" aria-label="목록으로">←</button>'
+      + '<span class="meta"><b>' + esc(m.book_name) + "</b> · " + esc(label) + '</span></div></div>'
+      + '<div class="read-view wrap">'
+      + '<div class="msghead"><p class="n">' + esc(label) + '</p>'
+      + (title ? '<h2>' + esc(title) + '</h2>' : '')
+      + '<div class="rule"></div></div>'
+      + '<article class="body" id="body">' + paras + '</article>'
+      + '<nav class="pager">'
+      + (m.prev_num !== null && m.prev_num !== undefined
+          ? '<a href="#/r/' + esc(m.book_id) + "/" + m.prev_num + '"><em>이전</em>← ' + (m.prev_num ? "메시지 " + m.prev_num : "부록") + '</a>'
+          : '<span class="off"><em>이전</em>첫 메시지</span>')
+      + (m.next_num !== null && m.next_num !== undefined
+          ? '<a class="nx" href="#/r/' + esc(m.book_id) + "/" + m.next_num + '"><em>다음</em>' + (m.next_num ? "메시지 " + m.next_num : "부록") + ' →</a>'
+          : '<span class="nx off"><em>다음</em>마지막 메시지</span>')
+      + '</nav></div>';
+
+    document.getElementById("app").innerHTML = html;
+    document.getElementById("back2").addEventListener("click", function(){ location.hash = "#/b/" + m.book_id; });
+
+    var prog = document.getElementById("rprog");
+    prog.hidden = false; prog.style.height = "0px";
+
+    // remember this as the recent message (title too, for the home card)
+    setRecent({b:m.book_id, bn:m.book_name, n:m.num, t:title || label,
+               y:state.restoreY || 0, ts:Date.now()});
+
+    requestAnimationFrame(function(){
+      window.scrollTo(0, state.restoreY || 0);
+      onScroll();
+      setTimeout(function(){ watchBottom(); }, 60);
+    });
+
+    if(state.restoreY && state.restoreY + window.innerHeight >= document.body.scrollHeight - 80) markReadUI(true);
+  }
+
+  function onScroll(){
+    if(state.view !== "read") return;
+    var y = window.scrollY || document.documentElement.scrollTop || 0;
+    var h = document.body.scrollHeight - window.innerHeight;
+    var prog = document.getElementById("rprog");
+    if(prog) prog.style.height = Math.max(0, Math.min(1, h > 0 ? y / h : 1)) * 100 + "%";
+  }
+
+  var saveT = null;
+  function scheduleSave(){
+    if(state.view !== "read" || !state.msg) return;
+    clearTimeout(saveT);
+    saveT = setTimeout(saveScrollNow, 350);
+  }
+  function saveScrollNow(){
+    if(state.view !== "read" || !state.msg) return;
+    var r = getRecent();
+    if(!r) return;
+    if(r.b === state.msg.book_id && Number(r.n) === Number(state.msg.num)){
+      r.y = Math.round(window.scrollY || 0);
+      setRecent(r);
+    }
+  }
+
+  var io = null;
+  function watchBottom(){
+    if(io){ io.disconnect(); io = null; }
+    if(!("IntersectionObserver" in window)){ return; }
+    io = new IntersectionObserver(function(entries){
+      entries.forEach(function(e){
+        if(e.isIntersecting) reachedBottom();
+      });
+    }, {rootMargin:"0px 0px -30px 0px", threshold:0});
+    io.observe(document.querySelector(".pager"));
+  }
+
+  var reachedT = null;
+  function reachedBottom(){
+    if(state.view !== "read") return;
+    clearTimeout(reachedT);
+    reachedT = setTimeout(function(){
+      if(state.view !== "read") return;
+      markReadUI(true);
+    }, 650);
+  }
+
+  function markReadUI(on){
+    var m = state.msg;
+    if(!m) return;
+    var set = readSet(m.book_id);
+    var has = set.indexOf(m.num) >= 0;
+    if(on && !has){
+      set.push(m.num); saveRead(m.book_id, set);
+      if(!state.marked){ toast("읽음 완료"); state.marked = true; }
+    } else if(on && has){
+      state.marked = true;
+    }
+  }
+
+  var toastT = null;
+  function toast(msg){
+    var el = document.getElementById("toast");
+    el.textContent = msg; el.classList.add("show");
+    clearTimeout(toastT);
+    toastT = setTimeout(function(){ el.classList.remove("show"); }, 1700);
+  }
+
+  /* ---------- routing ---------- */
+  function route(){
+    var h = decodeURIComponent((location.hash || "").replace(/^#/, ""));
+    var p = h.split("/").filter(Boolean);
+    if(state.view === "read" && !(p[0] === "r")) saveScrollNow();
+    if(p[0] === "r" && p[1] && p[2] !== undefined){ showRead(p[1], Number(p[2])); return; }
+    if(p[0] === "b" && p[1]){ showBook(p[1]); return; }
+    renderHome();
+  }
+
+  window.addEventListener("hashchange", route);
+  window.addEventListener("scroll", function(){
+    if(state.view !== "read") return;
+    onScroll();
+    scheduleSave();
+    var y = window.scrollY || 0;
+    if(y + window.innerHeight >= document.body.scrollHeight - 80) reachedBottom();
+  }, {passive:true});
+  window.addEventListener("pagehide", saveScrollNow);
+  document.addEventListener("visibilitychange", function(){ if(document.hidden) saveScrollNow(); });
+
+  loadBooks();
+
+  /* offline shell + visited messages */
+  if("serviceWorker" in navigator){
+    window.addEventListener("load", function(){
+      navigator.serviceWorker.register("./sw.js").catch(function(){});
+    });
+  }
+})();
+</script>
+</body>
+</html>
