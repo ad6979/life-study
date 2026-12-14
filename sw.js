@@ -2,15 +2,15 @@
    - app shell: network first, cache fallback (updates show up on the next open)
    - data/*.json: network first, cache fallback (messages read once work offline)
    Bump VERSION whenever index.html changes so old caches are dropped. */
-var VERSION = "1";
+var VERSION = "2";
 var SHELL_CACHE = "ls-shell-" + VERSION;
 var DATA_CACHE = "ls-data-" + VERSION;
 var SHELL = [
   "./",
   "./index.html",
   "./manifest.json",
-  "./icons/icon-192.png",
-  "./icons/icon-512.png"
+  "./icons/icon-192.png?v=2",
+  "./icons/icon-512.png?v=2"
 ];
 
 self.addEventListener("install", function (e) {
