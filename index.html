@@ -460,6 +460,8 @@
     var label = m.num ? "메시지 " + m.num : "부록";
     var title = m.title || "";
     VREFS = [];
+    CUR_BOOK = BY_NAME[m.book_name] || null;
+    LAST_BOOK = CUR_BOOK;
     var paras = (m.paragraphs || []).map(function(p){
       var t = p[0], x = p[1];
       return '<p class="' + esc(t) + '">' + linkify(x) + '</p>';
@@ -592,17 +594,21 @@
     [1,25,"요한삼서","요삼"],[1,26,"유다서","유"],[1,27,"요한계시록","계","계시록"]
   ];
   var BY_NAME = {}, NAME_RE = null, VREFS = [], vToken = 0;
-  var CH_CACHE = {};
+  var CH_CACHE = {}, CUR_BOOK = null, LAST_BOOK = null, REF_RE = null;
+  var OT_CHAPS = [50,40,27,36,34,24,21,4,31,24,22,25,29,36,10,13,10,42,150,31,12,8,66,52,5,48,12,14,3,9,1,4,7,3,3,3,2,14,4];
+  var NT_CHAPS = [28,16,24,21,28,16,16,13,6,6,4,4,5,3,6,4,3,1,13,5,5,3,5,1,1,1,22];
   var DASHES = {"-":1,"–":1,"—":1,"―":1,"－":1,"~":1,"∼":1};
 
   (function buildNames(){
     var names = [];
     BOOKS.forEach(function(r){
-      var info = {ver:r[0], num:r[1], full:r[2]};
+      var chaps = (r[0] === 0 ? OT_CHAPS : NT_CHAPS)[r[1] - 1] || 150;
+      var info = {ver:r[0], num:r[1], full:r[2], chaps:chaps};
       for(var i=2;i<r.length;i++){ BY_NAME[r[i]] = info; names.push(r[i]); }
     });
     names.sort(function(a,b){ return b.length - a.length; });
     NAME_RE = new RegExp(names.join("|"), "g");
+    REF_RE = new RegExp(names.join("|") + "|\\d{1,3}\\s*(?::\\s*\\d{1,3}|장\\s*\\d{1,3}\\s*절|편\\s*\\d{1,3}\\s*절)", "g");
   })();
 
   function rvDigit(c){ return c >= "0" && c <= "9"; }
@@ -713,21 +719,34 @@
   function linkify(text){
     text = String(text == null ? "" : text);
     var out = "", last = 0, m;
-    NAME_RE.lastIndex = 0;
-    while((m = NAME_RE.exec(text)) !== null){
+    REF_RE.lastIndex = 0;
+    while((m = REF_RE.exec(text)) !== null){
       var st = m.index, nm = m[0];
       if(st > 0 && /[가-힣0-9A-Za-z]/.test(text.charAt(st-1))) continue;
-      var info = BY_NAME[nm];
-      if(!info) continue;
-      var pr = rvSegs(text, st + nm.length);
-      if(!pr) continue;
+      var info = BY_NAME[nm], pr;
+      if(info){
+        pr = rvSegs(text, st + nm.length);
+        if(!pr) continue;
+        LAST_BOOK = info;
+      } else {
+        info = LAST_BOOK;
+        if(!info) continue;
+        pr = rvSegs(text, st);
+        if(!pr) continue;
+        var ch0 = pr.segs[0].c;
+        if(ch0 > info.chaps && CUR_BOOK && ch0 <= CUR_BOOK.chaps){
+          info = CUR_BOOK;
+          LAST_BOOK = CUR_BOOK;
+        }
+        if(ch0 < 1 || ch0 > info.chaps) continue;
+      }
       out += esc(text.slice(last, st));
       VREFS.push({ver:info.ver, num:info.num, full:info.full, segs:pr.segs,
                   title:info.full + " " + rvLabel(pr.segs)});
       out += '<button type="button" class="vref" data-i="' + (VREFS.length - 1) + '">'
            + esc(text.slice(st, pr.end)) + '</button>';
       last = pr.end;
-      NAME_RE.lastIndex = pr.end;
+      REF_RE.lastIndex = pr.end;
     }
     out += esc(text.slice(last));
     return out;
