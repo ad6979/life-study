@@ -2,7 +2,7 @@
    - app shell: network first, cache fallback (updates show up on the next open)
    - data/*.json: network first, cache fallback (messages read once work offline)
    Bump VERSION whenever index.html changes so old caches are dropped. */
-var VERSION = "3";
+var VERSION = "4";
 var SHELL_CACHE = "ls-shell-" + VERSION;
 var DATA_CACHE = "ls-data-" + VERSION;
 var SHELL = [

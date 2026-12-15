@@ -300,6 +300,7 @@ window.OneSignalDeferred.push(function (OneSignal) {
   /* OneSignal 준비 콜백 (페이지 위쪽 init이 끝나면 불린다) */
   function osReady(cb){
     if(window.__lsOS){ cb(window.__lsOS); return; }
+    if(window.__lsOSError){ cb(null); return; }
     var fired = false;
     function fire(){
       if(fired) return;
@@ -308,7 +309,15 @@ window.OneSignalDeferred.push(function (OneSignal) {
       cb(window.__lsOS || null);
     }
     window.addEventListener("ls-os-ready", fire);
-    setTimeout(fire, 9000);
+    setTimeout(fire, 7000);
+  }
+  function withTimeout(p, ms, msg){
+    return Promise.race([
+      Promise.resolve(p),
+      new Promise(function(_, reject){
+        setTimeout(function(){ reject(new Error(msg || "timeout")); }, ms);
+      })
+    ]);
   }
 
   function paintBell(){
@@ -409,44 +418,53 @@ window.OneSignalDeferred.push(function (OneSignal) {
     var hour = sel ? sel.value : notifyHour();
     var btn = document.getElementById("nsave");
     if(pushProblem()){ renderNotifySheet(); return; }
+    if(typeof Notification !== "undefined" && Notification.permission === "denied"){
+      notify.msg = "브라우저에서 알림이 막혀 있어요. 주소창 옆 설정에서 이 사이트 알림을 '허용'으로 바꾼 뒤 다시 눌러 주세요.";
+      renderNotifySheet();
+      return;
+    }
     notify.msg = "";
     saveNotifyHour(hour);
     if(btn){ btn.disabled = true; btn.textContent = "잠시만요…"; }
 
-    osReady(function(OS){
-      if(!OS){
-        notify.msg = "알림 서비스를 불러오지 못했어요. 잠시 뒤에 다시 눌러 주세요.";
+    var permAsk = (typeof Notification !== "undefined" && Notification.permission === "granted")
+      ? Promise.resolve("granted")
+      : withTimeout(Notification.requestPermission(), 15000, "perm-timeout");
+
+    permAsk.then(function(res){
+      if(res !== "granted"){
+        notify.msg = res === "denied"
+          ? "브라우저에서 알림이 막혀 있어요. 주소창 옆 설정에서 이 사이트 알림을 '허용'으로 바꾼 뒤 다시 눌러 주세요."
+          : "알림 권한이 허용되지 않았어요. '허용'을 눌러 주셔야 알림을 보낼 수 있어요.";
         renderNotifySheet();
         return;
       }
-      var ask;
-      try{
-        ask = (notify.subscribed && notify.permission)
-          ? Promise.resolve(true)
-          : Promise.resolve(OS.Notifications.requestPermission());
-      }catch(e){
-        notify.msg = "알림을 켜지 못했어요. 잠시 뒤에 다시 눌러 주세요.";
-        renderNotifySheet();
-        return;
-      }
-      ask.then(function(granted){
-        if(granted === false){
-          notify.msg = "브라우저에서 알림이 막혀 있어요. 주소창 옆 설정에서 이 사이트 알림을 '허용'으로 바꾼 뒤 다시 눌러 주세요.";
+      osReady(function(OS){
+        if(!OS){
+          notify.msg = "알림 서비스를 불러오지 못했어요. 새로고침 후 다시 눌러 주세요.";
           renderNotifySheet();
           return;
         }
-        OS.User.PushSubscription.optIn();
-        notify.subscribed = true;
-        paintBell();
-        return Promise.resolve(OS.User.addTag("notify_hour", hour)).then(function(){
+        withTimeout(OS.User.PushSubscription.optIn(), 10000, "optin-timeout").then(function(){
+          try{ OS.User.addTag("notify_hour", hour); }catch(e){}
+          notify.subscribed = true;
+          notify.permission = true;
           notify.msg = "";
+          paintBell();
           renderNotifySheet();
           toast("알림 켜짐 · 매일 " + Number(hour) + "시");
+        }).catch(function(err){
+          notify.msg = (err && err.message === "optin-timeout")
+            ? "응답이 너무 오래 걸려요. 페이지를 새로고침한 뒤 다시 눌러 주세요."
+            : "알림을 켜지 못했어요. 잠시 뒤에 다시 눌러 주세요.";
+          renderNotifySheet();
         });
-      }).catch(function(){
-        notify.msg = "알림을 켜지 못했어요. 잠시 뒤에 다시 눌러 주세요.";
-        renderNotifySheet();
       });
+    }).catch(function(err){
+      notify.msg = (err && err.message === "perm-timeout")
+        ? "권한 확인이 오래 걸려요. 새로고침 후 다시 눌러 주세요."
+        : "알림을 켜지 못했어요. 잠시 뒤에 다시 눌러 주세요.";
+      renderNotifySheet();
     });
   }
 
