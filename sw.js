@@ -2,7 +2,7 @@
    - app shell: network first, cache fallback (updates show up on the next open)
    - data/*.json: network first, cache fallback (messages read once work offline)
    Bump VERSION whenever index.html changes so old caches are dropped. */
-var VERSION = "5";
+var VERSION = "6";
 var SHELL_CACHE = "ls-shell-" + VERSION;
 var DATA_CACHE = "ls-data-" + VERSION;
 var SHELL = [
@@ -38,9 +38,6 @@ self.addEventListener("fetch", function (e) {
   if (req.method !== "GET") return;
   var url = new URL(req.url);
   if (url.origin !== self.location.origin) return;  // font CDN etc. -> network
-  // OneSignal service worker lives under push/onesignal/ with its own scope.
-  // Never cache or answer for that path so the two workers cannot get in each other's way.
-  if (url.pathname.indexOf("/push/") >= 0) return;
   e.respondWith(networkFirst(req, /\/data\//.test(url.pathname) ? DATA_CACHE : SHELL_CACHE));
 });
 
