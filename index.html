@@ -245,6 +245,7 @@ window.OneSignalDeferred.push(function (OneSignal) {
 
   var LS_RECENT = "ls_recent";
   var LS_HOUR = "ls_notify_hour";
+  var LS_MIN = "ls_notify_min";
   var notify = {bound:false, os:null, subscribed:false, permission:false, msg:""};
   var state = {books:[], byId:{}, tab:"ot", view:"home", bookId:null, book:null,
                msgs:[], loadedId:null, num:null, msg:null, restoreY:0, marked:false};
@@ -281,6 +282,21 @@ window.OneSignalDeferred.push(function (OneSignal) {
     return h;
   }
   function saveNotifyHour(h){ try{ localStorage.setItem(LS_HOUR, h); }catch(e){} }
+  function notifyMin(){
+    var m = "";
+    try{ m = String(localStorage.getItem(LS_MIN) || ""); }catch(e){}
+    if(!/^[0-5]\d$/.test(m)) m = "00";
+    return m;
+  }
+  function saveNotifyMin(m){ try{ localStorage.setItem(LS_MIN, m); }catch(e){} }
+  function fmtClock(h, m){
+    var hh = Number(h), mm = Number(m);
+    return mm ? (hh + "시 " + mm + "분") : (hh + "시");
+  }
+  function fmtBell(h, m){
+    var mm = Number(m);
+    return mm ? (h + ":" + m) : (Number(h) + "시");
+  }
 
   /* 알림을 쓸 수 없는 환경이면 짧은 안내 문구를 돌려준다 */
   function pushProblem(){
@@ -326,9 +342,9 @@ window.OneSignalDeferred.push(function (OneSignal) {
     var on = !!notify.subscribed;
     b.classList.toggle("on", on);
     var t = document.getElementById("nbellT");
-    if(t) t.textContent = on ? Number(notifyHour()) + "시" : "알림";
+    if(t) t.textContent = on ? fmtBell(notifyHour(), notifyMin()) : "알림";
     b.setAttribute("aria-label", on
-      ? "읽기 알림 켜짐, 매일 " + Number(notifyHour()) + "시"
+      ? "읽기 알림 켜짐, 매일 " + fmtClock(notifyHour(), notifyMin())
       : "읽기 알림 설정");
   }
 
@@ -355,12 +371,21 @@ window.OneSignalDeferred.push(function (OneSignal) {
     return out;
   }
 
+  function minOptions(sel){
+    var out = "";
+    for(var i = 0; i < 60; i++){
+      var v = (i < 10 ? "0" : "") + i;
+      out += '<option value="' + v + '"' + (v === sel ? " selected" : "") + '>' + v + "분</option>";
+    }
+    return out;
+  }
+
   function noteText(){
     if(notify.msg) return notify.msg;
-    var h = Number(notifyHour());
+    var c = fmtClock(notifyHour(), notifyMin());
     return notify.subscribed
-      ? "지금은 매일 " + h + "시에 알림이 와요."
-      : "켜면 매일 " + h + "시에 알림이 와요.";
+      ? "지금은 매일 " + c + "에 알림이 와요."
+      : "켜면 매일 " + c + "에 알림이 와요.";
   }
 
   function renderNotifySheet(){
@@ -371,9 +396,12 @@ window.OneSignalDeferred.push(function (OneSignal) {
       body.innerHTML = '<p class="sh-note warn">' + esc(problem) + '</p>'
         + '<div class="sh-mini"><button type="button" id="nclose">닫기</button></div>';
     } else {
-      var hour = notifyHour();
+      var hour = notifyHour(), min = notifyMin();
       body.innerHTML = '<div class="sh-row"><label for="nhour">알림 시간</label>'
-        + '<select id="nhour">' + hourOptions(hour) + '</select></div>'
+        + '<div style="display:flex;gap:6px;align-items:center">'
+        + '<select id="nhour" aria-label="시">' + hourOptions(hour) + '</select>'
+        + '<select id="nmin" aria-label="분">' + minOptions(min) + '</select>'
+        + '</div></div>'
         + '<p class="sh-note' + (notify.msg ? " warn" : "") + '" id="nstate">'
         + esc(noteText())
         + '</p>'
@@ -386,15 +414,19 @@ window.OneSignalDeferred.push(function (OneSignal) {
     var close = document.getElementById("nclose");
     if(close) close.addEventListener("click", closeNotifySheet);
     var sel = document.getElementById("nhour");
-    if(sel) sel.addEventListener("change", function(){
+    var selM = document.getElementById("nmin");
+    function onTimeChange(){
       notify.msg = "";
       var note = document.getElementById("nstate");
       if(!note) return;
+      var c = fmtClock(sel ? sel.value : notifyHour(), selM ? selM.value : notifyMin());
       note.className = "sh-note";
       note.textContent = notify.subscribed
-        ? "'시간 저장'을 누르면 매일 " + Number(sel.value) + "시로 바뀌어요."
-        : "켜면 매일 " + Number(sel.value) + "시에 알림이 와요.";
-    });
+        ? "'시간 저장'을 누르면 매일 " + c + "으로 바뀌어요."
+        : "켜면 매일 " + c + "에 알림이 와요.";
+    }
+    if(sel) sel.addEventListener("change", onTimeChange);
+    if(selM) selM.addEventListener("change", onTimeChange);
     var save = document.getElementById("nsave");
     if(save) save.addEventListener("click", applyNotify);
     var off = document.getElementById("noff");
@@ -415,7 +447,9 @@ window.OneSignalDeferred.push(function (OneSignal) {
 
   function applyNotify(){
     var sel = document.getElementById("nhour");
+    var selM = document.getElementById("nmin");
     var hour = sel ? sel.value : notifyHour();
+    var min = selM ? selM.value : notifyMin();
     var btn = document.getElementById("nsave");
     if(pushProblem()){ renderNotifySheet(); return; }
     if(typeof Notification !== "undefined" && Notification.permission === "denied"){
@@ -425,6 +459,7 @@ window.OneSignalDeferred.push(function (OneSignal) {
     }
     notify.msg = "";
     saveNotifyHour(hour);
+    saveNotifyMin(min);
     if(btn){ btn.disabled = true; btn.textContent = "잠시만요…"; }
 
     var permAsk = (typeof Notification !== "undefined" && Notification.permission === "granted")
@@ -446,13 +481,17 @@ window.OneSignalDeferred.push(function (OneSignal) {
           return;
         }
         withTimeout(OS.User.PushSubscription.optIn(), 10000, "optin-timeout").then(function(){
-          try{ OS.User.addTag("notify_hour", hour); }catch(e){}
+          try{
+            OS.User.addTag("notify_hour", hour);
+            OS.User.addTag("notify_minute", min);
+            OS.User.addTag("notify_time", hour + ":" + min);
+          }catch(e){}
           notify.subscribed = true;
           notify.permission = true;
           notify.msg = "";
           paintBell();
           renderNotifySheet();
-          toast("알림 켜짐 · 매일 " + Number(hour) + "시");
+          toast("알림 켜짐 · 매일 " + fmtClock(hour, min));
         }).catch(function(err){
           notify.msg = (err && err.message === "optin-timeout")
             ? "응답이 너무 오래 걸려요. 페이지를 새로고침한 뒤 다시 눌러 주세요."
@@ -474,6 +513,8 @@ window.OneSignalDeferred.push(function (OneSignal) {
         try{
           OS.User.PushSubscription.optOut();
           OS.User.addTag("notify_hour", "off");
+          OS.User.addTag("notify_minute", "off");
+          OS.User.addTag("notify_time", "off");
         }catch(e){}
       }
       notify.subscribed = false;
@@ -491,7 +532,11 @@ window.OneSignalDeferred.push(function (OneSignal) {
     try{ OS.Notifications.addEventListener("permissionChange", syncNotify); }catch(e){}
     /* 이미 구독 중인 기기면 저장된 시간으로 태그를 다시 맞춰 둔다 */
     try{
-      if(OS.User.PushSubscription.optedIn) OS.User.addTag("notify_hour", notifyHour());
+      if(OS.User.PushSubscription.optedIn){
+        OS.User.addTag("notify_hour", notifyHour());
+        OS.User.addTag("notify_minute", notifyMin());
+        OS.User.addTag("notify_time", notifyHour() + ":" + notifyMin());
+      }
     }catch(e){}
   }
 
