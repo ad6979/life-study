@@ -437,7 +437,20 @@
         }
       });
     });
-    if(!keepScroll) window.scrollTo(0, 0);
+    if(!keepScroll){
+      var maxRead = 0;
+      numbered.forEach(function(m){ if(has[m.num] && m.num > maxRead) maxRead = m.num; });
+      if(readN > 0 && readN < numbered.length && maxRead > 0){
+        var target = document.querySelector('.mi[data-num="' + maxRead + '"]');
+        var hdr = document.querySelector(".hdr");
+        if(target){
+          var y = target.getBoundingClientRect().top + window.scrollY - (hdr ? hdr.offsetHeight : 0);
+          window.scrollTo(0, Math.max(0, y));
+          return;
+        }
+      }
+      window.scrollTo(0, 0);
+    }
   }
 
   /* ---------- reading ---------- */
