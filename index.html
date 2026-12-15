@@ -245,7 +245,7 @@ window.OneSignalDeferred.push(function (OneSignal) {
 
   var LS_RECENT = "ls_recent";
   var LS_HOUR = "ls_notify_hour";
-  var notify = {bound:false, os:null, subscribed:false, permission:false};
+  var notify = {bound:false, os:null, subscribed:false, permission:false, msg:""};
   var state = {books:[], byId:{}, tab:"ot", view:"home", bookId:null, book:null,
                msgs:[], loadedId:null, num:null, msg:null, restoreY:0, marked:false};
 
@@ -346,6 +346,14 @@ window.OneSignalDeferred.push(function (OneSignal) {
     return out;
   }
 
+  function noteText(){
+    if(notify.msg) return notify.msg;
+    var h = Number(notifyHour());
+    return notify.subscribed
+      ? "지금은 매일 " + h + "시에 알림이 와요."
+      : "켜면 매일 " + h + "시에 알림이 와요.";
+  }
+
   function renderNotifySheet(){
     var body = document.getElementById("nsheetBody");
     if(!body) return;
@@ -357,10 +365,8 @@ window.OneSignalDeferred.push(function (OneSignal) {
       var hour = notifyHour();
       body.innerHTML = '<div class="sh-row"><label for="nhour">알림 시간</label>'
         + '<select id="nhour">' + hourOptions(hour) + '</select></div>'
-        + '<p class="sh-note" id="nstate">'
-        + (notify.subscribed
-            ? "지금은 매일 " + Number(hour) + "시에 알림이 와요."
-            : "켜면 매일 " + Number(hour) + "시에 알림이 와요.")
+        + '<p class="sh-note' + (notify.msg ? " warn" : "") + '" id="nstate">'
+        + esc(noteText())
         + '</p>'
         + '<div class="sh-btns"><button type="button" class="btn primary" id="nsave">'
         + (notify.subscribed ? "시간 저장" : "알림 켜기") + '</button>'
@@ -372,12 +378,13 @@ window.OneSignalDeferred.push(function (OneSignal) {
     if(close) close.addEventListener("click", closeNotifySheet);
     var sel = document.getElementById("nhour");
     if(sel) sel.addEventListener("change", function(){
+      notify.msg = "";
       var note = document.getElementById("nstate");
       if(!note) return;
-      var h = Number(sel.value);
+      note.className = "sh-note";
       note.textContent = notify.subscribed
-        ? "'시간 저장'을 누르면 매일 " + h + "시로 바뀌어요."
-        : "켜면 매일 " + h + "시에 알림이 와요.";
+        ? "'시간 저장'을 누르면 매일 " + Number(sel.value) + "시로 바뀌어요."
+        : "켜면 매일 " + Number(sel.value) + "시에 알림이 와요.";
     });
     var save = document.getElementById("nsave");
     if(save) save.addEventListener("click", applyNotify);
@@ -388,6 +395,7 @@ window.OneSignalDeferred.push(function (OneSignal) {
   function openNotifySheet(){
     var s = document.getElementById("nsheet");
     if(!s) return;
+    notify.msg = "";
     renderNotifySheet();
     s.hidden = false;
   }
@@ -401,14 +409,14 @@ window.OneSignalDeferred.push(function (OneSignal) {
     var hour = sel ? sel.value : notifyHour();
     var btn = document.getElementById("nsave");
     if(pushProblem()){ renderNotifySheet(); return; }
+    notify.msg = "";
     saveNotifyHour(hour);
     if(btn){ btn.disabled = true; btn.textContent = "잠시만요…"; }
 
     osReady(function(OS){
-      var note = document.getElementById("nstate");
       if(!OS){
-        if(btn){ btn.disabled = false; btn.textContent = "알림 켜기"; }
-        if(note) note.textContent = "알림 서비스를 불러오지 못했어요. 잠시 뒤에 다시 눌러 주세요.";
+        notify.msg = "알림 서비스를 불러오지 못했어요. 잠시 뒤에 다시 눌러 주세요.";
+        renderNotifySheet();
         return;
       }
       var ask;
@@ -417,25 +425,27 @@ window.OneSignalDeferred.push(function (OneSignal) {
           ? Promise.resolve(true)
           : Promise.resolve(OS.Notifications.requestPermission());
       }catch(e){
-        if(btn){ btn.disabled = false; btn.textContent = "알림 켜기"; }
-        if(note) note.textContent = "알림을 켜지 못했어요. 잠시 뒤에 다시 눌러 주세요.";
+        notify.msg = "알림을 켜지 못했어요. 잠시 뒤에 다시 눌러 주세요.";
+        renderNotifySheet();
         return;
       }
       ask.then(function(granted){
         if(granted === false){
-          if(btn){ btn.disabled = false; btn.textContent = "알림 켜기"; }
-          if(note) note.textContent = "브라우저에서 알림이 막혀 있어요. 주소창 옆 설정에서 알림을 허용한 뒤 다시 눌러 주세요.";
+          notify.msg = "브라우저에서 알림이 막혀 있어요. 주소창 옆 설정에서 이 사이트 알림을 '허용'으로 바꾼 뒤 다시 눌러 주세요.";
+          renderNotifySheet();
           return;
         }
         OS.User.PushSubscription.optIn();
         notify.subscribed = true;
         paintBell();
         return Promise.resolve(OS.User.addTag("notify_hour", hour)).then(function(){
+          notify.msg = "";
           renderNotifySheet();
           toast("알림 켜짐 · 매일 " + Number(hour) + "시");
         });
       }).catch(function(){
-        if(btn){ btn.disabled = false; btn.textContent = "알림 켜기"; }
+        notify.msg = "알림을 켜지 못했어요. 잠시 뒤에 다시 눌러 주세요.";
+        renderNotifySheet();
       });
     });
   }
@@ -449,6 +459,7 @@ window.OneSignalDeferred.push(function (OneSignal) {
         }catch(e){}
       }
       notify.subscribed = false;
+      notify.msg = "";
       paintBell();
       renderNotifySheet();
       toast("알림 꺼짐");
