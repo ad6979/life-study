@@ -14,7 +14,31 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="라이프스터디">
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<link rel="preconnect" href="https://cdn.onesignal.com" crossorigin>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+<script src="https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.page.js" defer></script>
+<script>
+/* ---------- 읽기 알림 (OneSignal 웹 푸시) ----------
+   서비스 워커는 기존 sw.js(/life-study/)와 겹치지 않게 push/onesignal/ 하위에 둔다. */
+window.OneSignalDeferred = window.OneSignalDeferred || [];
+window.OneSignalDeferred.push(function (OneSignal) {
+  return OneSignal.init({
+    appId: "3a697794-e18e-41fd-a097-51e3f935e0ca",
+    safari_web_id: "web.onesignal.auto.009a4322-838f-4341-bf26-c81fd75aa063",
+    serviceWorkerPath: "life-study/push/onesignal/OneSignalSDKWorker.js",
+    serviceWorkerParam: { scope: "/life-study/push/onesignal/" },
+    allowLocalhostAsSecureOrigin: true,
+    notifyButton: { enable: false },
+    promptOptions: { slidedown: { prompts: [{ type: "push", autoPrompt: false }] } }
+  }).then(function () {
+    window.__lsOS = OneSignal;
+  }, function (err) {
+    window.__lsOSError = err;
+  }).then(function () {
+    window.dispatchEvent(new Event("ls-os-ready"));
+  });
+});
+</script>
 <style>
   :root{
     --bg:#f8f5ee; --ink:#1e1b16; --muted:#6b6459; --line:#e3dccd;
@@ -47,6 +71,14 @@
   /* ---------- home ---------- */
   .top{padding:28px 0 18px}
   .top h1{margin:0; font-size:21px; font-weight:600; letter-spacing:-0.02em}
+  .top .hrow{display:flex; align-items:center; gap:10px}
+  .top .hrow h1{flex:1; min-width:0}
+  .nbell{flex:none; display:flex; align-items:center; gap:4px; font-size:12.5px; letter-spacing:0;
+         color:var(--muted); border:1px solid var(--line); border-radius:20px; padding:5px 11px 5px 9px}
+  .nbell .b-ic{font-size:12px; line-height:1; opacity:.85}
+  .nbell.on{color:var(--accent); border-color:var(--accent); background:var(--accent-soft)}
+  .nbell.on .b-ic{opacity:1}
+  .nbell:active{opacity:.75}
   .top .sub{margin:6px 0 0; font-size:13px; color:var(--muted); letter-spacing:0;
             display:flex; justify-content:space-between; align-items:baseline; gap:8px}
   .top .sub b{color:var(--accent); font-weight:700}
@@ -157,18 +189,63 @@
          border-radius:20px; opacity:0; pointer-events:none; transition:opacity .35s, transform .35s; z-index:30}
   .toast.show{opacity:.92; transform:translate(-50%,0)}
   .empty{padding:40px 0; color:var(--muted); font-size:14px; letter-spacing:0}
+
+  /* ---------- 읽기 알림 설정 ---------- */
+  .sheet{position:fixed; inset:0; z-index:60; display:flex; align-items:flex-end; justify-content:center;
+         background:rgba(24,21,17,.38); -webkit-backdrop-filter:blur(1px); backdrop-filter:blur(1px)}
+  .sheet[hidden]{display:none}
+  .sheet-card{width:100%; max-width:520px; background:var(--bg); color:var(--ink);
+              border-top:1px solid var(--line); border-radius:16px 16px 0 0;
+              padding:22px 22px calc(20px + env(safe-area-inset-bottom));
+              box-shadow:0 -10px 34px rgba(0,0,0,.14)}
+  @media (min-width:720px){
+    .sheet{align-items:center; padding:24px}
+    .sheet-card{border:1px solid var(--line); border-radius:8px; padding:24px 26px}
+  }
+  .sh-t{margin:0; font-size:16px; font-weight:600; letter-spacing:-0.02em}
+  .sh-t .b-ic{font-size:14px; margin-right:2px}
+  .sh-d{margin:7px 0 4px; font-size:13px; line-height:1.65; color:var(--muted); letter-spacing:0}
+  .sh-row{display:flex; align-items:center; justify-content:space-between; gap:12px;
+          border-top:1px solid var(--line); margin-top:14px; padding:14px 0 2px}
+  .sh-row label{font-size:14px; letter-spacing:-0.01em}
+  .sh-row select{font:inherit; font-size:14px; letter-spacing:0; color:var(--ink); background:transparent;
+                 border:1px solid var(--line); border-radius:3px; padding:7px 10px; min-width:92px}
+  .sh-row select:focus{outline:none; border-color:var(--accent)}
+  .sh-note{margin:12px 0 0; font-size:12.5px; line-height:1.65; color:var(--muted); letter-spacing:0}
+  .sh-note.warn{color:#9a4f2b; border-left:2px solid #c98a5f; padding-left:10px}
+  @media (prefers-color-scheme: dark){
+    .sh-note.warn{color:#e0a57a; border-left-color:#8a5a3a}
+  }
+  .sh-btns{display:flex; gap:10px; margin-top:16px}
+  .btn{flex:1; padding:12px 0; font-size:14px; letter-spacing:-0.01em; border-radius:3px; text-align:center}
+  .btn.primary{background:var(--accent); color:#fff; font-weight:600}
+  @media (prefers-color-scheme: dark){ .btn.primary{color:#12211a} }
+  .btn.primary:disabled{opacity:.5; font-weight:500}
+  .btn.ghost{border:1px solid var(--line); color:var(--muted)}
+  .btn:active{opacity:.8}
+  .sh-mini{display:flex; justify-content:flex-end; margin-top:12px}
+  .sh-mini button{font-size:12.5px; letter-spacing:0; color:var(--muted); padding:4px 2px}
 </style>
 </head>
 <body>
 <div class="rprog" id="rprog" hidden></div>
 <div id="app"></div>
 <div class="toast" id="toast"></div>
+<div class="sheet" id="nsheet" hidden>
+  <div class="sheet-card" role="dialog" aria-modal="true" aria-label="읽기 알림">
+    <p class="sh-t"><span class="b-ic">🔔</span>읽기 알림</p>
+    <p class="sh-d">정한 시간에 라이프스터디를 읽도록 알려 드려요.</p>
+    <div id="nsheetBody"></div>
+  </div>
+</div>
 
 <script>
 (function(){
   "use strict";
 
   var LS_RECENT = "ls_recent";
+  var LS_HOUR = "ls_notify_hour";
+  var notify = {bound:false, os:null, subscribed:false, permission:false};
   var state = {books:[], byId:{}, tab:"ot", view:"home", bookId:null, book:null,
                msgs:[], loadedId:null, num:null, msg:null, restoreY:0, marked:false};
 
@@ -195,6 +272,211 @@
   function setRecent(o){ localStorage.setItem(LS_RECENT, JSON.stringify(o)); }
   function fmt(n){ return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ","); }
   function bookOf(id){ return state.byId[id] || null; }
+
+  /* ---------- 읽기 알림 (OneSignal 웹 푸시) ---------- */
+  function notifyHour(){
+    var h = "";
+    try{ h = String(localStorage.getItem(LS_HOUR) || ""); }catch(e){}
+    if(!/^([01]\d|2[0-3])$/.test(h)) h = "07";
+    return h;
+  }
+  function saveNotifyHour(h){ try{ localStorage.setItem(LS_HOUR, h); }catch(e){} }
+
+  /* 알림을 쓸 수 없는 환경이면 짧은 안내 문구를 돌려준다 */
+  function pushProblem(){
+    var ua = navigator.userAgent || "";
+    if(/KAKAOTALK/i.test(ua))
+      return "카카오톡 안에서는 알림을 받을 수 없어요. 크롬이나 사파리에서 열어 주세요.";
+    if(!("Notification" in window) || !("serviceWorker" in navigator))
+      return "이 브라우저는 알림을 지원하지 않아요. 크롬이나 사파리에서 열어 주세요.";
+    var iOS = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+    var standalone = (window.navigator.standalone === true) ||
+      !!(window.matchMedia && window.matchMedia("(display-mode: standalone)").matches);
+    if(iOS && !standalone)
+      return "아이폰은 사파리에서 '홈 화면에 추가'로 설치한 뒤 그 아이콘으로 열어야 알림을 받을 수 있어요.";
+    return "";
+  }
+
+  /* OneSignal 준비 콜백 (페이지 위쪽 init이 끝나면 불린다) */
+  function osReady(cb){
+    if(window.__lsOS){ cb(window.__lsOS); return; }
+    var fired = false;
+    function fire(){
+      if(fired) return;
+      fired = true;
+      window.removeEventListener("ls-os-ready", fire);
+      cb(window.__lsOS || null);
+    }
+    window.addEventListener("ls-os-ready", fire);
+    setTimeout(fire, 9000);
+  }
+
+  function paintBell(){
+    var b = document.getElementById("nbell");
+    if(!b) return;
+    var on = !!notify.subscribed;
+    b.classList.toggle("on", on);
+    var t = document.getElementById("nbellT");
+    if(t) t.textContent = on ? Number(notifyHour()) + "시" : "알림";
+    b.setAttribute("aria-label", on
+      ? "읽기 알림 켜짐, 매일 " + Number(notifyHour()) + "시"
+      : "읽기 알림 설정");
+  }
+
+  function syncNotify(){
+    var OS = notify.os;
+    if(OS){
+      try{
+        var sub = OS.User && OS.User.PushSubscription;
+        notify.subscribed = !!(sub && sub.optedIn);
+        notify.permission = !!(OS.Notifications && OS.Notifications.permission);
+      }catch(e){}
+    }
+    paintBell();
+    var s = document.getElementById("nsheet");
+    if(s && !s.hidden) renderNotifySheet();
+  }
+
+  function hourOptions(sel){
+    var out = "";
+    for(var i = 0; i < 24; i++){
+      var v = (i < 10 ? "0" : "") + i;
+      out += '<option value="' + v + '"' + (v === sel ? " selected" : "") + '>' + v + "시</option>";
+    }
+    return out;
+  }
+
+  function renderNotifySheet(){
+    var body = document.getElementById("nsheetBody");
+    if(!body) return;
+    var problem = pushProblem();
+    if(problem){
+      body.innerHTML = '<p class="sh-note warn">' + esc(problem) + '</p>'
+        + '<div class="sh-mini"><button type="button" id="nclose">닫기</button></div>';
+    } else {
+      var hour = notifyHour();
+      body.innerHTML = '<div class="sh-row"><label for="nhour">알림 시간</label>'
+        + '<select id="nhour">' + hourOptions(hour) + '</select></div>'
+        + '<p class="sh-note" id="nstate">'
+        + (notify.subscribed
+            ? "지금은 매일 " + Number(hour) + "시에 알림이 와요."
+            : "켜면 매일 " + Number(hour) + "시에 알림이 와요.")
+        + '</p>'
+        + '<div class="sh-btns"><button type="button" class="btn primary" id="nsave">'
+        + (notify.subscribed ? "시간 저장" : "알림 켜기") + '</button>'
+        + (notify.subscribed ? '<button type="button" class="btn ghost" id="noff">알림 끄기</button>' : '')
+        + '</div>'
+        + '<div class="sh-mini"><button type="button" id="nclose">닫기</button></div>';
+    }
+    var close = document.getElementById("nclose");
+    if(close) close.addEventListener("click", closeNotifySheet);
+    var sel = document.getElementById("nhour");
+    if(sel) sel.addEventListener("change", function(){
+      var note = document.getElementById("nstate");
+      if(!note) return;
+      var h = Number(sel.value);
+      note.textContent = notify.subscribed
+        ? "'시간 저장'을 누르면 매일 " + h + "시로 바뀌어요."
+        : "켜면 매일 " + h + "시에 알림이 와요.";
+    });
+    var save = document.getElementById("nsave");
+    if(save) save.addEventListener("click", applyNotify);
+    var off = document.getElementById("noff");
+    if(off) off.addEventListener("click", stopNotify);
+  }
+
+  function openNotifySheet(){
+    var s = document.getElementById("nsheet");
+    if(!s) return;
+    renderNotifySheet();
+    s.hidden = false;
+  }
+  function closeNotifySheet(){
+    var s = document.getElementById("nsheet");
+    if(s) s.hidden = true;
+  }
+
+  function applyNotify(){
+    var sel = document.getElementById("nhour");
+    var hour = sel ? sel.value : notifyHour();
+    var btn = document.getElementById("nsave");
+    if(pushProblem()){ renderNotifySheet(); return; }
+    saveNotifyHour(hour);
+    if(btn){ btn.disabled = true; btn.textContent = "잠시만요…"; }
+
+    osReady(function(OS){
+      var note = document.getElementById("nstate");
+      if(!OS){
+        if(btn){ btn.disabled = false; btn.textContent = "알림 켜기"; }
+        if(note) note.textContent = "알림 서비스를 불러오지 못했어요. 잠시 뒤에 다시 눌러 주세요.";
+        return;
+      }
+      var ask;
+      try{
+        ask = (notify.subscribed && notify.permission)
+          ? Promise.resolve(true)
+          : Promise.resolve(OS.Notifications.requestPermission());
+      }catch(e){
+        if(btn){ btn.disabled = false; btn.textContent = "알림 켜기"; }
+        if(note) note.textContent = "알림을 켜지 못했어요. 잠시 뒤에 다시 눌러 주세요.";
+        return;
+      }
+      ask.then(function(granted){
+        if(granted === false){
+          if(btn){ btn.disabled = false; btn.textContent = "알림 켜기"; }
+          if(note) note.textContent = "브라우저에서 알림이 막혀 있어요. 주소창 옆 설정에서 알림을 허용한 뒤 다시 눌러 주세요.";
+          return;
+        }
+        OS.User.PushSubscription.optIn();
+        notify.subscribed = true;
+        paintBell();
+        return Promise.resolve(OS.User.addTag("notify_hour", hour)).then(function(){
+          renderNotifySheet();
+          toast("알림 켜짐 · 매일 " + Number(hour) + "시");
+        });
+      }).catch(function(){
+        if(btn){ btn.disabled = false; btn.textContent = "알림 켜기"; }
+      });
+    });
+  }
+
+  function stopNotify(){
+    osReady(function(OS){
+      if(OS){
+        try{
+          OS.User.PushSubscription.optOut();
+          OS.User.addTag("notify_hour", "off");
+        }catch(e){}
+      }
+      notify.subscribed = false;
+      paintBell();
+      renderNotifySheet();
+      toast("알림 꺼짐");
+    });
+  }
+
+  function bindPush(OS){
+    if(notify.bound) return;
+    notify.bound = true;
+    try{ OS.User.PushSubscription.addEventListener("change", syncNotify); }catch(e){}
+    try{ OS.Notifications.addEventListener("permissionChange", syncNotify); }catch(e){}
+    /* 이미 구독 중인 기기면 저장된 시간으로 태그를 다시 맞춰 둔다 */
+    try{
+      if(OS.User.PushSubscription.optedIn) OS.User.addTag("notify_hour", notifyHour());
+    }catch(e){}
+  }
+
+  function initNotify(){
+    var s = document.getElementById("nsheet");
+    if(s) s.addEventListener("click", function(ev){ if(ev.target === s) closeNotifySheet(); });
+    document.addEventListener("keydown", function(ev){ if(ev.key === "Escape") closeNotifySheet(); });
+    osReady(function(OS){
+      notify.os = OS;
+      if(!OS){ paintBell(); return; }
+      bindPush(OS);
+      syncNotify();
+    });
+  }
 
   /* read numbers of one book, limited to messages that exist */
   function readCount(bookId, book){
@@ -244,7 +526,9 @@
     var tp = progData(tabBooks);
     var tabName = state.tab === "ot" ? "구약" : "신약";
 
-    var html = '<div class="wrap"><header class="top"><h1>라이프스터디</h1>'
+    var html = '<div class="wrap"><header class="top"><div class="hrow"><h1>라이프스터디</h1>'
+      + '<button type="button" class="nbell" id="nbell" aria-label="읽기 알림 설정">'
+      + '<span class="b-ic">🔔</span><span id="nbellT">알림</span></button></div>'
       + '<p class="sub"><span>전체 ' + tot.books + '권 · ' + fmt(tot.read) + ' / ' + fmt(tot.all) + ' 읽음</span>'
       + '<b>' + tot.pctStr + '</b></p>'
       + '<div class="pbar"><span style="width:' + tot.pct.toFixed(2) + '%"></span></div></header>';
@@ -280,6 +564,9 @@
     document.getElementById("app").innerHTML = html;
     document.getElementById("rprog").hidden = true;
     window.scrollTo(0, 0);
+
+    var bell = document.getElementById("nbell");
+    if(bell){ bell.addEventListener("click", openNotifySheet); paintBell(); }
 
     document.querySelectorAll(".tab").forEach(function(el){
       el.addEventListener("click", function(){
@@ -541,6 +828,7 @@
   document.addEventListener("visibilitychange", function(){ if(document.hidden) saveScrollNow(); });
 
   loadBooks();
+  initNotify();
 
   /* offline shell + visited messages */
   if("serviceWorker" in navigator){
