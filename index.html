@@ -157,12 +157,60 @@
          border-radius:20px; opacity:0; pointer-events:none; transition:opacity .35s, transform .35s; z-index:30}
   .toast.show{opacity:.92; transform:translate(-50%,0)}
   .empty{padding:40px 0; color:var(--muted); font-size:14px; letter-spacing:0}
+
+  /* ---------- verse reference ---------- */
+  :root{--vref-line:rgba(45,106,79,.34)}
+  @media (prefers-color-scheme: dark){ :root{--vref-line:rgba(99,180,140,.42)} }
+  .vref{display:inline; font:inherit; letter-spacing:inherit; color:inherit; background:none;
+        border:0; padding:0; margin:0; cursor:pointer;
+        text-decoration:underline; text-decoration-color:var(--vref-line);
+        text-decoration-thickness:1px; text-underline-offset:3px}
+  .vref:active{text-decoration-color:var(--accent); background:var(--accent-soft)}
+
+  body.vlock{overflow:hidden}
+  .vback{position:fixed; inset:0; z-index:40; background:rgba(20,18,14,.26);
+         opacity:0; pointer-events:none; transition:opacity .2s}
+  .vback.on{opacity:1; pointer-events:auto}
+  .vsheet{position:fixed; left:50%; bottom:0; z-index:41; width:100%; max-width:640px;
+          transform:translate(-50%,102%); visibility:hidden;
+          background:var(--bg); border:1px solid var(--line); border-bottom:0;
+          border-radius:14px 14px 0 0; box-shadow:0 -8px 26px rgba(0,0,0,.10);
+          max-height:76vh; display:flex; flex-direction:column;
+          padding-bottom:env(safe-area-inset-bottom);
+          transition:transform .22s ease, visibility .22s}
+  .vsheet.on{transform:translate(-50%,0); visibility:visible}
+  .vsheet-head{display:flex; align-items:center; gap:10px; padding:13px 18px 10px;
+               border-bottom:1px solid var(--line)}
+  .vsheet-head .vt{flex:1; min-width:0; font-size:14px; font-weight:600; letter-spacing:-0.01em;
+                   color:var(--accent); white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+  .vsheet-head .vx{width:32px; height:32px; margin-right:-8px; flex:none; display:flex;
+                   align-items:center; justify-content:center; font-size:15px; color:var(--muted)}
+  .vsheet-body{overflow-y:auto; -webkit-overflow-scrolling:touch; padding:13px 18px 4px;
+               font-size:15px; line-height:1.72; letter-spacing:-0.01em;
+               word-break:normal; overflow-wrap:break-word}
+  .vsheet-body p{margin:0 0 .72em}
+  .vsheet-body .vn{color:var(--accent); font-size:11.5px; font-weight:700; letter-spacing:0;
+                   font-variant-numeric:tabular-nums; margin-right:5px; vertical-align:1px}
+  .vsheet-body .vch{font-size:11.5px; color:var(--muted); letter-spacing:.04em; margin:.2em 0 .55em}
+  .vsheet-body .vst{color:var(--muted); font-size:13px; letter-spacing:0; padding:8px 0}
+  .vsheet-foot{padding:9px 18px 13px; border-top:1px solid var(--line)}
+  .vsheet-foot a{font-size:12px; color:var(--muted); letter-spacing:0; text-decoration:underline;
+                 text-decoration-color:var(--line); text-underline-offset:2px}
 </style>
 </head>
 <body>
 <div class="rprog" id="rprog" hidden></div>
 <div id="app"></div>
 <div class="toast" id="toast"></div>
+<div class="vback" id="vBack"></div>
+<div class="vsheet" id="vSheet" role="dialog" aria-modal="true" aria-labelledby="vTitle" aria-hidden="true">
+  <div class="vsheet-head">
+    <span class="vt" id="vTitle"></span>
+    <button class="vx" id="vClose" aria-label="닫기">✕</button>
+  </div>
+  <div class="vsheet-body" id="vBody"></div>
+  <div class="vsheet-foot"><a id="vLink" href="https://www.rv.or.kr/read_recovery.php" target="_blank" rel="noopener noreferrer">rv.or.kr에서 장 전체 보기</a></div>
+</div>
 
 <script>
 (function(){
@@ -411,9 +459,10 @@
     var m = state.msg;
     var label = m.num ? "메시지 " + m.num : "부록";
     var title = m.title || "";
+    VREFS = [];
     var paras = (m.paragraphs || []).map(function(p){
       var t = p[0], x = p[1];
-      return '<p class="' + esc(t) + '">' + esc(x) + '</p>';
+      return '<p class="' + esc(t) + '">' + linkify(x) + '</p>';
     }).join("");
 
     var html = '<div class="rhead"><div class="wrap" style="display:flex;align-items:center;gap:10px">'
@@ -519,8 +568,305 @@
     toastT = setTimeout(function(){ el.classList.remove("show"); }, 1700);
   }
 
+  /* ---------- recovery version verse lookup (rv.or.kr) ---------- */
+  var RV_URL = "https://www.rv.or.kr/read_recovery.php";
+  var BOOKS = [
+    [0,1,"창세기","창"],[0,2,"출애굽기","출"],[0,3,"레위기","레"],[0,4,"민수기","민"],
+    [0,5,"신명기","신"],[0,6,"여호수아기","수","여호수아"],[0,7,"사사기","삿"],[0,8,"룻기","룻"],
+    [0,9,"사무엘기상","삼상"],[0,10,"사무엘기하","삼하"],[0,11,"열왕기상","왕상"],[0,12,"열왕기하","왕하"],
+    [0,13,"역대기상","대상"],[0,14,"역대기하","대하"],[0,15,"에스라기","스","에스라"],[0,16,"느헤미야기","느","느헤미야"],
+    [0,17,"에스더기","에","에스더"],[0,18,"욥기","욥"],[0,19,"시편","시"],[0,20,"잠언","잠"],
+    [0,21,"전도서","전"],[0,22,"아가","아"],[0,23,"이사야서","사","이사야"],[0,24,"예레미야서","렘","예레미야"],
+    [0,25,"예레미야애가","애"],[0,26,"에스겔서","겔","에스겔"],[0,27,"다니엘서","단","다니엘"],[0,28,"호세아서","호","호세아"],
+    [0,29,"요엘서","욜","요엘"],[0,30,"아모스서","암","아모스"],[0,31,"오바댜서","옵","오바댜"],[0,32,"요나서","욘","요나"],
+    [0,33,"미가서","미","미가"],[0,34,"나훔서","나","나훔"],[0,35,"하박국서","합","하박국"],[0,36,"스바냐서","습","스바냐"],
+    [0,37,"학개서","학","학개"],[0,38,"스가랴서","슥","스가랴"],[0,39,"말라기서","말","말라기"],
+    [1,1,"마태복음","마"],[1,2,"마가복음","막"],[1,3,"누가복음","눅"],[1,4,"요한복음","요"],
+    [1,5,"사도행전","행"],[1,6,"로마서","롬"],[1,7,"고린도전서","고전"],[1,8,"고린도후서","고후"],
+    [1,9,"갈라디아서","갈"],[1,10,"에베소서","엡"],[1,11,"빌립보서","빌"],[1,12,"골로새서","골"],
+    [1,13,"데살로니가전서","살전"],[1,14,"데살로니가후서","살후"],[1,15,"디모데전서","딤전"],[1,16,"디모데후서","딤후"],
+    [1,17,"디도서","딛"],[1,18,"빌레몬서","몬"],[1,19,"히브리서","히"],[1,20,"야고보서","약"],
+    [1,21,"베드로전서","벧전"],[1,22,"베드로후서","벧후"],[1,23,"요한일서","요일"],[1,24,"요한이서","요이"],
+    [1,25,"요한삼서","요삼"],[1,26,"유다서","유"],[1,27,"요한계시록","계","계시록"]
+  ];
+  var BY_NAME = {}, NAME_RE = null, VREFS = [], vToken = 0;
+  var CH_CACHE = {};
+  var DASHES = {"-":1,"–":1,"—":1,"―":1,"－":1,"~":1,"∼":1};
+
+  (function buildNames(){
+    var names = [];
+    BOOKS.forEach(function(r){
+      var info = {ver:r[0], num:r[1], full:r[2]};
+      for(var i=2;i<r.length;i++){ BY_NAME[r[i]] = info; names.push(r[i]); }
+    });
+    names.sort(function(a,b){ return b.length - a.length; });
+    NAME_RE = new RegExp(names.join("|"), "g");
+  })();
+
+  function rvDigit(c){ return c >= "0" && c <= "9"; }
+  function rvSp(t, i){
+    while(i < t.length && (t.charAt(i) === " " || t.charAt(i) === "\t" || t.charAt(i) === "\u00a0")) i++;
+    return i;
+  }
+  function rvNum(t, i){
+    var st = i;
+    while(i < t.length && rvDigit(t.charAt(i)) && i - st < 3) i++;
+    if(i === st) return null;
+    if(i < t.length && rvDigit(t.charAt(i))) return null;
+    return {n:parseInt(t.slice(st,i),10), i:i};
+  }
+  function rvAt(t, i, s){ return t.slice(i, i + s.length) === s; }
+
+  /* range end: "-2", "–2", "부터 2절", "부터 3장 6절", "-53:12" */
+  function rvEnd(t, i, allowCh){
+    var j = rvSp(t, i);
+    if(j >= t.length) return null;
+    if(DASHES[t.charAt(j)]){ j++; }
+    else if(rvAt(t, j, "부터")){ j += 2; }
+    else { return null; }
+    j = rvSp(t, j);
+    var r = rvNum(t, j);
+    if(!r) return null;
+    var d = r.n, k = rvSp(t, r.i), ve = null, ce = null;
+    if(allowCh && t.charAt(k) === ":"){
+      var k2 = rvSp(t, k + 1), r2 = rvNum(t, k2);
+      if(!r2) return null;
+      ce = d; ve = r2.n; j = r2.i;
+    } else if(allowCh && t.charAt(k) === "장"){
+      var k3 = rvSp(t, k + 1), r3 = rvNum(t, k3);
+      if(!r3) return null;
+      ce = d; ve = r3.n; j = r3.i;
+    } else {
+      ve = d; j = k;
+    }
+    j = rvSp(t, j);
+    if(t.charAt(j) === "절"){ j++; j = rvSp(t, j); }
+    if(rvAt(t, j, "까지")) j += 2;
+    return {ve:ve, ce:ce, i:j};
+  }
+
+  function rvSeg(t, i, curCh){
+    i = rvSp(t, i);
+    var r = rvNum(t, i);
+    if(!r) return null;
+    var n = r.n, k = rvSp(t, r.i), c = t.charAt(k), seg, rg;
+    if(c === "장" || c === "편"){
+      var k1 = rvSp(t, k + 1), v = rvNum(t, k1);
+      if(!v) return null;
+      var vn = v.n; i = rvSp(t, v.i);
+      if(t.charAt(i) === "절") i++;
+      seg = {c:n, v:vn, ve:null, ce:null};
+      rg = rvEnd(t, i, true);
+      if(rg){ seg.ve = rg.ve; seg.ce = rg.ce; i = rg.i; }
+      return {seg:seg, i:i};
+    }
+    if(c === ":"){
+      var k2 = rvSp(t, k + 1), v2 = rvNum(t, k2);
+      if(!v2) return null;
+      i = rvSp(t, v2.i);
+      if(t.charAt(i) === "절") i++;
+      seg = {c:n, v:v2.n, ve:null, ce:null};
+      rg = rvEnd(t, i, true);
+      if(rg){ seg.ve = rg.ve; seg.ce = rg.ce; i = rg.i; }
+      return {seg:seg, i:i};
+    }
+    if(curCh !== null && curCh !== undefined){
+      seg = {c:curCh, v:n, ve:null, ce:null};
+      rg = rvEnd(t, k, false);
+      if(rg){ seg.ve = rg.ve; seg.ce = rg.ce; i = rg.i; } else { i = k; }
+      return {seg:seg, i:i};
+    }
+    return null;
+  }
+
+  function rvSegs(t, i){
+    var first = rvSeg(t, i, null);
+    if(!first) return null;
+    var segs = [first.seg], end = first.i, pos = first.i, cur = first.seg.c;
+    for(;;){
+      var k = rvSp(t, pos), ch = t.charAt(k);
+      if(ch !== "," && ch !== ";" && ch !== "·") break;
+      var nx = rvSeg(t, k + 1, cur);
+      if(!nx) break;
+      segs.push(nx.seg); end = nx.i; pos = nx.i; cur = nx.seg.c;
+    }
+    return {segs:segs, end:end};
+  }
+
+  function rvLabel(segs){
+    var parts = [], prev = null;
+    for(var i=0;i<segs.length;i++){
+      var s = segs[i], head;
+      if(i === 0 || (prev && prev.c !== s.c)) head = s.c + ":" + s.v;
+      else head = String(s.v);
+      var tail = "";
+      if(s.ve) tail = "-" + ((s.ce && s.ce !== s.c) ? s.ce + ":" : "") + s.ve;
+      parts.push(head + tail);
+      prev = s;
+    }
+    return parts.join(", ");
+  }
+
+  /* turn scripture references in one paragraph into <button class="vref"> */
+  function linkify(text){
+    text = String(text == null ? "" : text);
+    var out = "", last = 0, m;
+    NAME_RE.lastIndex = 0;
+    while((m = NAME_RE.exec(text)) !== null){
+      var st = m.index, nm = m[0];
+      if(st > 0 && /[가-힣0-9A-Za-z]/.test(text.charAt(st-1))) continue;
+      var info = BY_NAME[nm];
+      if(!info) continue;
+      var pr = rvSegs(text, st + nm.length);
+      if(!pr) continue;
+      out += esc(text.slice(last, st));
+      VREFS.push({ver:info.ver, num:info.num, full:info.full, segs:pr.segs,
+                  title:info.full + " " + rvLabel(pr.segs)});
+      out += '<button type="button" class="vref" data-i="' + (VREFS.length - 1) + '">'
+           + esc(text.slice(st, pr.end)) + '</button>';
+      last = pr.end;
+      NAME_RE.lastIndex = pr.end;
+    }
+    out += esc(text.slice(last));
+    return out;
+  }
+
+  /* ---------- verse sheet ---------- */
+  function rvChapterUrl(ver, num, ch){
+    return RV_URL + "?bibleVer=" + ver + "&bibleSelOp=" + num + "&bibChapt=" + ch;
+  }
+  function rvParseChapter(html){
+    var doc = new DOMParser().parseFromString(html, "text/html");
+    var out = {}, nodes = doc.querySelectorAll(".verse");
+    for(var i=0;i<nodes.length;i++){
+      var numEl = nodes[i].querySelector(".num"), txtEl = nodes[i].querySelector(".text");
+      if(!numEl || !txtEl) continue;
+      var n = (numEl.getAttribute("id") || numEl.textContent || "").replace(/[^0-9]/g, "");
+      if(!n) continue;
+      var t = (txtEl.innerHTML || "").replace(/<(?!\/?i>)[^>]*>/g, "").trim();
+      if(t) out[n] = t;
+    }
+    return out;
+  }
+  function rvFetchChapter(ver, num, ch){
+    var key = ver + "|" + num + "|" + ch;
+    if(CH_CACHE[key]) return CH_CACHE[key];
+    var p = fetch(rvChapterUrl(ver, num, ch)).then(function(r){
+      if(!r.ok) throw new Error("http " + r.status);
+      return r.text();
+    }).then(function(html){
+      var verses = rvParseChapter(html);
+      CH_CACHE[key] = verses;
+      return verses;
+    }).catch(function(e){
+      delete CH_CACHE[key];
+      throw e;
+    });
+    CH_CACHE[key] = p;
+    return p;
+  }
+  function rvChapters(segs){
+    var seen = {}, list = [];
+    segs.forEach(function(s){
+      var a = s.c, b = s.ce || s.c;
+      for(var c=a;c<=b;c++){ if(!seen[c]){ seen[c] = 1; list.push(c); } }
+    });
+    list.sort(function(x,y){ return x - y; });
+    return list;
+  }
+  function rvItems(segs, map){
+    var items = [], seen = {}, capped = false;
+    segs.forEach(function(s){
+      var cEnd = s.ce || s.c;
+      for(var c = s.c; c <= cEnd; c++){
+        var vs = map[c] || {};
+        var nums = Object.keys(vs).map(Number).sort(function(a,b){ return a - b; });
+        if(!nums.length) continue;
+        var from = (c === s.c) ? s.v : nums[0];
+        var to = (c === cEnd) ? ((s.ve && s.ve > from) ? s.ve : from) : nums[nums.length - 1];
+        for(var k=0;k<nums.length;k++){
+          var n = nums[k];
+          if(n < from || n > to) continue;
+          var key = c + ":" + n;
+          if(seen[key]) continue;
+          if(items.length >= 200){ capped = true; break; }
+          seen[key] = 1;
+          items.push({c:c, v:n, t:vs[n]});
+        }
+      }
+    });
+    return {items:items, capped:capped};
+  }
+  function rvIsOpen(){
+    var s = document.getElementById("vSheet");
+    return !!(s && s.className.indexOf("on") >= 0);
+  }
+  function closeVerse(){
+    var s = document.getElementById("vSheet"), b = document.getElementById("vBack");
+    if(!s) return;
+    vToken++;
+    s.classList.remove("on"); b.classList.remove("on");
+    s.setAttribute("aria-hidden", "true");
+    document.body.classList.remove("vlock");
+  }
+  function openVerse(g){
+    vToken++;
+    var s = document.getElementById("vSheet"), b = document.getElementById("vBack");
+    var body = document.getElementById("vBody");
+    document.getElementById("vTitle").textContent = g.title;
+    document.getElementById("vLink").href = rvChapterUrl(g.ver, g.num, g.segs[0].c);
+    body.innerHTML = '<p class="vst">불러오는 중…</p>';
+    body.scrollTop = 0;
+    s.classList.add("on"); b.classList.add("on");
+    s.setAttribute("aria-hidden", "false");
+    document.body.classList.add("vlock");
+    var token = vToken;
+    var chs = rvChapters(g.segs);
+    Promise.all(chs.map(function(c){ return rvFetchChapter(g.ver, g.num, c); }))
+      .then(function(res){
+        if(token !== vToken) return;
+        var map = {};
+        chs.forEach(function(c, i){ map[c] = res[i]; });
+        var got = rvItems(g.segs, map);
+        if(!got.items.length){
+          body.innerHTML = '<p class="vst">구절을 불러오지 못했습니다. 잠시 뒤에 다시 눌러 주세요.</p>';
+          return;
+        }
+        var multi = got.items[0].c !== got.items[got.items.length - 1].c, lastCh = null, html = "";
+        got.items.forEach(function(it){
+          if(multi && it.c !== lastCh){ html += '<p class="vch">' + it.c + '장</p>'; lastCh = it.c; }
+          html += '<p><span class="vn">' + it.v + '</span>' + it.t + '</p>';
+        });
+        if(got.capped) html += '<p class="vst">구절이 많아 앞부분까지만 보여 줍니다.</p>';
+        body.innerHTML = html;
+        body.scrollTop = 0;
+      })
+      .catch(function(){
+        if(token !== vToken) return;
+        body.innerHTML = '<p class="vst">구절을 불러오지 못했습니다. 연결을 확인한 뒤 다시 눌러 주세요.</p>';
+      });
+  }
+
+  document.addEventListener("click", function(e){
+    var el = e.target;
+    while(el && el.nodeType === 1 && !(el.classList && el.classList.contains("vref"))){
+      if(el.id === "app" || el === document.body) { el = null; break; }
+      el = el.parentNode;
+    }
+    if(!el || el.nodeType !== 1) return;
+    e.preventDefault();
+    var g = VREFS[Number(el.getAttribute("data-i"))];
+    if(g) openVerse(g);
+  });
+  document.addEventListener("keydown", function(e){
+    if(e.key === "Escape" && rvIsOpen()) closeVerse();
+  });
+  document.getElementById("vClose").addEventListener("click", closeVerse);
+  document.getElementById("vBack").addEventListener("click", closeVerse);
+
   /* ---------- routing ---------- */
   function route(){
+    if(rvIsOpen()) closeVerse();
     var h = decodeURIComponent((location.hash || "").replace(/^#/, ""));
     var p = h.split("/").filter(Boolean);
     if(state.view === "read" && !(p[0] === "r")) saveScrollNow();
