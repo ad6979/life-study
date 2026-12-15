@@ -540,16 +540,18 @@
   var reachedT = null;
   function reachedBottom(){
     if(state.view !== "read") return;
+    if(!document.querySelector(".pager")) return;   // 본문을 불러오는 중(짧은 화면)에는 무시
     clearTimeout(reachedT);
     reachedT = setTimeout(function(){
       if(state.view !== "read") return;
+      if(!document.querySelector(".pager")) return;
       markReadUI(true);
     }, 650);
   }
 
   function markReadUI(on){
     var m = state.msg;
-    if(!m) return;
+    if(!m || state.view !== "read") return;
     var set = readSet(m.book_id);
     var has = set.indexOf(m.num) >= 0;
     if(on && !has){
