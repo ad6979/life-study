@@ -196,12 +196,52 @@
   .vsheet-foot{padding:9px 18px 13px; border-top:1px solid var(--line)}
   .vsheet-foot a{font-size:12px; color:var(--muted); letter-spacing:0; text-decoration:underline;
                  text-decoration-color:var(--line); text-underline-offset:2px}
+
+  /* ---------- highlights ---------- */
+  :root{--hl-bg:#ffe98a; --hl-hot:#ffcf3f}
+  @media (prefers-color-scheme: dark){ :root{--hl-bg:rgba(206,222,120,.30); --hl-hot:rgba(206,222,120,.64)} }
+  mark.hl{background:var(--hl-bg); color:inherit; border-radius:2px; padding:0 .02em;
+          -webkit-box-decoration-break:clone; box-decoration-break:clone}
+  mark.hl.hl-pulse{animation:hlPulse 1.6s ease 2}
+  @keyframes hlPulse{0%,100%{background:var(--hl-bg)} 45%{background:var(--hl-hot)}}
+
+  .brand{display:flex; align-items:center; justify-content:space-between; gap:12px}
+  .hlbtn{display:inline-flex; align-items:center; gap:5px; flex:none; font-size:12.5px; letter-spacing:0;
+         color:var(--accent); border:1px solid var(--line); border-radius:20px;
+         padding:5px 11px; background:transparent}
+  .hlbtn .n{font-size:11.5px; font-weight:700; border-radius:20px; padding:0 6px; min-width:18px;
+            text-align:center; font-variant-numeric:tabular-nums; background:var(--accent-soft); color:var(--accent)}
+  .hlbtn:active{background:var(--accent-soft)}
+
+  .hbar{position:fixed; left:50%; bottom:calc(22px + env(safe-area-inset-bottom));
+        transform:translate(-50%,14px); z-index:35; display:flex; align-items:center; gap:2px;
+        padding:5px 6px; background:var(--pill); color:var(--bg); border-radius:24px;
+        box-shadow:0 6px 20px rgba(0,0,0,.18); opacity:0; pointer-events:none;
+        max-width:calc(100vw - 32px); white-space:nowrap;
+        transition:opacity .18s, transform .18s}
+  .hbar.on{opacity:.97; transform:translate(-50%,0); pointer-events:auto}
+  .hbar button{font-size:13px; letter-spacing:0; padding:7px 13px; border-radius:20px;
+               white-space:nowrap; color:inherit}
+  .hbar button:active{opacity:.6}
+  .hbar .sep{width:1px; height:15px; background:currentColor; opacity:.22; margin:0 1px}
+
+  .hl-list{list-style:none; margin:0; padding:0 0 calc(40px + env(safe-area-inset-bottom))}
+  .hl-item{display:flex; gap:8px; align-items:flex-start; border-bottom:1px solid var(--line); padding:14px 0}
+  .hl-main{flex:1; min-width:0; display:block; text-align:left}
+  .hl-src{font-size:11.5px; font-weight:600; letter-spacing:0; color:var(--accent); margin:0 0 5px}
+  .hl-tx{font-size:14.5px; line-height:1.68; letter-spacing:-0.01em; margin:0;
+         display:-webkit-box; -webkit-line-clamp:5; -webkit-box-orient:vertical; overflow:hidden}
+  .hl-dt{font-size:11.5px; color:var(--muted); letter-spacing:0; margin:6px 0 0}
+  .hl-main:active .hl-tx{color:var(--accent)}
+  .hl-del{flex:none; font-size:12px; color:var(--muted); letter-spacing:0; padding:6px 2px 6px 6px}
+  .hl-del:active{color:#c0392b}
 </style>
 </head>
 <body>
 <div class="rprog" id="rprog" hidden></div>
 <div id="app"></div>
 <div class="toast" id="toast"></div>
+<div class="hbar" id="hBar" role="toolbar" aria-label="형광펜" aria-hidden="true"></div>
 <div class="vback" id="vBack"></div>
 <div class="vsheet" id="vSheet" role="dialog" aria-modal="true" aria-labelledby="vTitle" aria-hidden="true">
   <div class="vsheet-head">
@@ -218,7 +258,7 @@
 
   var LS_RECENT = "ls_recent";
   var state = {books:[], byId:{}, tab:"ot", view:"home", bookId:null, book:null,
-               msgs:[], loadedId:null, num:null, msg:null, restoreY:0, marked:false};
+               msgs:[], loadedId:null, num:null, msg:null, restoreY:0, marked:false, hlTarget:null};
 
   /* ---------- helpers ---------- */
   function esc(s){
@@ -285,6 +325,7 @@
   /* ---------- home ---------- */
   function renderHome(){
     state.view = "home";
+    hideBar();
     try{ var t = sessionStorage.getItem("ls_tab"); if(t === "ot" || t === "nt") state.tab = t; }catch(e){}
     var recent = getRecent();
     var tot = progData(state.books);
@@ -292,7 +333,9 @@
     var tp = progData(tabBooks);
     var tabName = state.tab === "ot" ? "구약" : "신약";
 
-    var html = '<div class="wrap"><header class="top"><h1>라이프스터디</h1>'
+    var html = '<div class="wrap"><header class="top"><div class="brand"><h1>라이프스터디</h1>'
+      + '<a class="hlbtn" href="#/highlights">🖍️ 하이라이트<span class="n" id="hlCount" hidden></span></a>'
+      + '</div>'
       + '<p class="sub"><span>전체 ' + tot.books + '권 · ' + fmt(tot.read) + ' / ' + fmt(tot.all) + ' 읽음</span>'
       + '<b>' + tot.pctStr + '</b></p>'
       + '<div class="pbar"><span style="width:' + tot.pct.toFixed(2) + '%"></span></div></header>';
@@ -328,6 +371,7 @@
     document.getElementById("app").innerHTML = html;
     document.getElementById("rprog").hidden = true;
     window.scrollTo(0, 0);
+    updateHlCount();
 
     document.querySelectorAll(".tab").forEach(function(el){
       el.addEventListener("click", function(){
@@ -362,6 +406,7 @@
 
   function renderBook(keepScroll){
     var b = state.book, msgs = state.msgs;
+    hideBar();
     document.getElementById("rprog").hidden = true;
     var r = readSet(b.id);
     var has = {};
@@ -454,13 +499,19 @@
   }
 
   /* ---------- reading ---------- */
-  function showRead(bookId, num){
-    if(state.view === "read" && state.bookId === bookId && state.num === num) return;
+  function showRead(bookId, num, hl){
+    if(state.view === "read" && state.bookId === bookId && state.num === num){
+      if(hl){ state.hlTarget = hl; scrollToHl(hl); }
+      return;
+    }
     if(state.view === "read") saveScrollNow();
+    hideBar();
 
     var recent = getRecent();
-    state.restoreY = (recent && recent.b === bookId && Number(recent.n) === num) ? (recent.y || 0) : 0;
+    state.hlTarget = hl || null;
+    state.restoreY = (!hl && recent && recent.b === bookId && Number(recent.n) === num) ? (recent.y || 0) : 0;
     state.view = "read"; state.bookId = bookId; state.num = num; state.marked = false;
+    HLB.pending = null;
 
     document.getElementById("app").innerHTML = '<div class="wrap"><div class="empty">불러오는 중…</div></div>';
     fetch(DATA + "msgs/" + encodeURIComponent(bookId) + "/" + num + ".json").then(function(r){ return r.json(); })
@@ -475,9 +526,9 @@
     VREFS = [];
     CUR_BOOK = BY_NAME[m.book_name] || null;
     LAST_BOOK = CUR_BOOK;
-    var paras = (m.paragraphs || []).map(function(p){
+    var paras = (m.paragraphs || []).map(function(p, i){
       var t = p[0], x = p[1];
-      return '<p class="' + esc(t) + '">' + linkify(x) + '</p>';
+      return '<p class="' + esc(t) + '" data-pi="' + i + '">' + linkify(x) + '</p>';
     }).join("");
 
     var html = '<div class="rhead"><div class="wrap" style="display:flex;align-items:center;gap:10px">'
@@ -507,8 +558,18 @@
     setRecent({b:m.book_id, bn:m.book_name, n:m.num, t:title || label,
                y:state.restoreY || 0, ts:Date.now()});
 
+    paintStored(m);
+
     requestAnimationFrame(function(){
-      window.scrollTo(0, state.restoreY || 0);
+      if(state.hlTarget){
+        var hid = state.hlTarget;
+        state.hlTarget = null;
+        window.scrollTo(0, 0);
+        setTimeout(function(){ scrollToHl(hid); }, 90);
+        setTimeout(function(){ onScroll(); }, 900);
+      } else {
+        window.scrollTo(0, state.restoreY || 0);
+      }
       onScroll();
       setTimeout(function(){ watchBottom(); }, 60);
     });
@@ -583,6 +644,411 @@
     el.textContent = msg; el.classList.add("show");
     clearTimeout(toastT);
     toastT = setTimeout(function(){ el.classList.remove("show"); }, 1700);
+  }
+
+  /* ---------- highlights (형광펜) ---------- */
+  var LS_HL = "ls_highlights";
+  var HLB = {pending:null, mode:null, busy:false, hid:null};
+
+  function hlAll(){
+    try{
+      var v = JSON.parse(localStorage.getItem(LS_HL) || "[]");
+      return Array.isArray(v) ? v : [];
+    }catch(e){ return []; }
+  }
+  function hlSave(arr){
+    try{ localStorage.setItem(LS_HL, JSON.stringify(arr)); }catch(e){}
+    updateHlCount();
+  }
+  function hlNewId(){
+    return "h" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+  }
+  function updateHlCount(){
+    var el = document.getElementById("hlCount");
+    if(!el) return;
+    var c = hlAll().length;
+    el.textContent = c > 99 ? "99+" : String(c);
+    el.hidden = !c;
+  }
+  function fmtHlDate(ts){
+    if(!ts) return "";
+    var d = new Date(ts), now = new Date();
+    var md = (d.getMonth() + 1) + "월 " + d.getDate() + "일";
+    return d.getFullYear() === now.getFullYear() ? md : d.getFullYear() + ". " + md;
+  }
+
+  function paraAt(pi){
+    var body = document.getElementById("body");
+    if(!body) return null;
+    return body.querySelector('[data-pi="' + pi + '"]');
+  }
+  function paraOf(node){
+    var el = (node && node.nodeType === 3) ? node.parentNode : node;
+    while(el && el.nodeType === 1){
+      if(el.hasAttribute && el.hasAttribute("data-pi")) return el;
+      if(el.id === "body") return null;
+      el = el.parentNode;
+    }
+    return null;
+  }
+  /* 문자 오프셋: 문단 textContent 안에서의 위치 */
+  function offsetIn(para, node, off){
+    try{
+      var r = document.createRange();
+      r.selectNodeContents(para);
+      r.setEnd(node, off);
+      return r.toString().length;
+    }catch(e){ return null; }
+  }
+
+  function buildPending(range){
+    var body = document.getElementById("body");
+    if(!body) return null;
+    if(!body.contains(range.startContainer) || !body.contains(range.endContainer)) return null;
+    var sp = paraOf(range.startContainer), ep = paraOf(range.endContainer);
+    var sEdge = false, eEdge = false;
+    if(!sp && range.startContainer === body && body.children.length){
+      sp = body.children[Math.min(range.startOffset, body.children.length - 1)];
+      sEdge = true;
+    }
+    if(!ep && range.endContainer === body && body.children.length){
+      ep = body.children[Math.max(0, range.endOffset - 1)];
+      eEdge = true;
+    }
+    if(!sp || !ep) return null;
+    var spi = Number(sp.getAttribute("data-pi")), epi = Number(ep.getAttribute("data-pi"));
+    if(spi > epi){ var tp = sp; sp = ep; ep = tp; var ti = spi; spi = epi; epi = ti; }
+    var stx = sp.textContent, etx = ep.textContent;
+    var list = [];
+    if(spi === epi){
+      var s = sEdge ? 0 : offsetIn(sp, range.startContainer, range.startOffset);
+      var e = eEdge ? ep.textContent.length : offsetIn(ep, range.endContainer, range.endOffset);
+      if(s === null || e === null){ s = 0; e = 0; }
+      if(e < s){ var te = s; s = e; e = te; }
+      if(e <= s) return null;
+      list.push({pi:spi, s:s, e:e, text:stx.slice(s, e)});
+    }else{
+      var s2 = sEdge ? 0 : offsetIn(sp, range.startContainer, range.startOffset);
+      var e2 = eEdge ? etx.length : offsetIn(ep, range.endContainer, range.endOffset);
+      if(s2 === null || e2 === null) return null;
+      if(s2 < stx.length) list.push({pi:spi, s:s2, e:stx.length, text:stx.slice(s2)});
+      for(var i = spi + 1; i < epi; i++){
+        var p = paraAt(i);
+        if(!p) continue;
+        var tx = p.textContent;
+        if(tx) list.push({pi:i, s:0, e:tx.length, text:tx});
+      }
+      if(e2 > 0) list.push({pi:epi, s:0, e:e2, text:etx.slice(0, e2)});
+    }
+    if(list.length){
+      var first = list[0], last = list[list.length - 1];
+      var lead = first.text.length - first.text.replace(/^\s+/, "").length;
+      if(lead > 0){ first.s += lead; first.text = first.text.slice(lead); }
+      var trail = last.text.length - last.text.replace(/\s+$/, "").length;
+      if(trail > 0){ last.e -= trail; last.text = last.text.slice(0, last.text.length - trail); }
+      list = list.filter(function(x){ return x && x.text.length > 0; });
+    }
+    if(!list.length) return null;
+    var joined = list.map(function(x){ return x.text; }).join(" ").replace(/\s+/g, " ").trim();
+    if(!joined) return null;
+    return {ranges:list, text:joined};
+  }
+
+  function wrapNode(node, hid){
+    if(!node || !node.parentNode) return;
+    var mk = document.createElement("mark");
+    mk.className = "hl";
+    mk.setAttribute("data-hid", hid);
+    node.parentNode.insertBefore(mk, node);
+    mk.appendChild(node);
+  }
+
+  /* 문단 안의 문자 범위 [s,e)를 <mark class="hl">로 감싼다 (vref 버튼은 그대로 둠) */
+  function wrapRange(para, s, e, hid){
+    if(!para || e <= s) return;
+    var walker = document.createTreeWalker(para, NodeFilter.SHOW_TEXT, null);
+    var pos = 0, targets = [], n;
+    while((n = walker.nextNode())){
+      var len = n.data ? n.data.length : 0;
+      var ns = pos, ne = pos + len;
+      pos = ne;
+      if(ne <= s || ns >= e) continue;
+      var a = s > ns ? s - ns : 0;
+      var b = e < ne ? e - ns : len;
+      if(b > a) targets.push({node:n, a:a, b:b});
+    }
+    for(var i = 0; i < targets.length; i++){
+      var t = targets[i], node = t.node;
+      if(!node.parentNode || !node.data) continue;
+      if(t.b < node.data.length) node.splitText(t.b);
+      var mid = t.a > 0 ? node.splitText(t.a) : node;
+      wrapNode(mid, hid);
+    }
+  }
+
+  function unwrapMark(mk){
+    if(!mk || !mk.parentNode) return;
+    var p = mk.parentNode;
+    while(mk.firstChild) p.insertBefore(mk.firstChild, mk);
+    p.removeChild(mk);
+    try{ p.normalize(); }catch(e){}
+  }
+
+  /* 겹치는 기존 형광펜은 지우고, 살아남는 바깥 부분은 다시 칠한다 */
+  function trimOverlaps(para, s, e, m, ts){
+    var nodes = Array.prototype.slice.call(para.querySelectorAll("mark.hl"));
+    var hits = [];
+    for(var i = 0; i < nodes.length; i++){
+      var mk = nodes[i];
+      var ms = offsetIn(para, mk, 0);
+      if(ms === null) continue;
+      var me = ms + mk.textContent.length;
+      if(me <= s || ms >= e) continue;
+      hits.push({mk:mk, hid:mk.getAttribute("data-hid"), ms:ms, me:me});
+    }
+    if(!hits.length) return;
+    var ids = {};
+    hits.forEach(function(o){ ids[o.hid] = 1; unwrapMark(o.mk); });
+    hlSave(hlAll().filter(function(h){ return !ids[h.id]; }));
+    hits.forEach(function(o){
+      if(o.ms < s){
+        var a = o.ms, b = s < o.me ? s : o.me;
+        if(b > a) paintRange(para, a, b, m, ts);
+      }
+      if(o.me > e){
+        var a2 = e > o.ms ? e : o.ms;
+        if(o.me > a2) paintRange(para, a2, o.me, m, ts);
+      }
+    });
+  }
+
+  function paintRange(para, s, e, m, ts){
+    if(!para || e <= s) return null;
+    var txt = para.textContent.slice(s, e);
+    if(!txt) return null;
+    trimOverlaps(para, s, e, m, ts);
+    var hid = hlNewId();
+    wrapRange(para, s, e, hid);
+    var arr = hlAll();
+    arr.push({id:hid, b:m.book_id, bn:m.book_name, n:m.num, mt:m.title || "",
+              pi:Number(para.getAttribute("data-pi")), s:s, e:e, text:txt, ts:ts || Date.now()});
+    hlSave(arr);
+    return hid;
+  }
+
+  function paintStored(m){
+    var list = hlAll();
+    for(var i = 0; i < list.length; i++){
+      var h = list[i];
+      if(h.b !== m.book_id || Number(h.n) !== Number(m.num)) continue;
+      var para = paraAt(h.pi);
+      if(!para) continue;
+      if(para.textContent.slice(h.s, h.e) !== h.text) continue;
+      wrapRange(para, h.s, h.e, h.id);
+    }
+  }
+
+  function removeHl(hid){
+    hlSave(hlAll().filter(function(h){ return h.id !== hid; }));
+    var mk = document.querySelectorAll('mark.hl[data-hid="' + hid + '"]');
+    for(var i = 0; i < mk.length; i++) unwrapMark(mk[i]);
+  }
+
+  function pulse(el){
+    if(!el) return;
+    el.classList.remove("hl-pulse");
+    void el.offsetWidth;
+    el.classList.add("hl-pulse");
+    setTimeout(function(){ el.classList.remove("hl-pulse"); }, 3400);
+  }
+  function scrollToHl(hid){
+    var mk = document.querySelector('mark.hl[data-hid="' + hid + '"]');
+    if(!mk){ toast("형광펜을 찾지 못했어요"); return; }
+    try{ mk.scrollIntoView({block:"center", behavior:"smooth"}); }
+    catch(e){ mk.scrollIntoView(false); }
+    pulse(mk);
+  }
+
+  /* ---------- floating bar ---------- */
+  function barEl(){ return document.getElementById("hBar"); }
+  function showBar(kind, html){
+    var bar = barEl();
+    if(!bar) return;
+    bar.innerHTML = html;
+    bar.classList.add("on");
+    bar.setAttribute("aria-hidden", "false");
+    HLB.mode = kind;
+  }
+  function hideBar(){
+    var bar = barEl();
+    if(!bar || !HLB.mode) return;
+    bar.classList.remove("on");
+    bar.setAttribute("aria-hidden", "true");
+    bar.innerHTML = "";
+    HLB.mode = null; HLB.hid = null;
+  }
+  function busyBriefly(){
+    HLB.busy = true;
+    setTimeout(function(){ HLB.busy = false; }, 900);
+  }
+
+  var selT = null;
+  function scheduleSync(delay){
+    clearTimeout(selT);
+    selT = setTimeout(syncSelection, delay == null ? 140 : delay);
+  }
+  function syncSelection(){
+    if(state.view !== "read"){ if(HLB.mode === "select") hideBar(); return; }
+    var sel = window.getSelection ? window.getSelection() : null;
+    if(!sel || !sel.rangeCount || sel.isCollapsed){
+      if(HLB.mode === "select" && !HLB.busy) hideBar();
+      return;
+    }
+    var p = buildPending(sel.getRangeAt(0));
+    if(!p){
+      if(HLB.mode === "select" && !HLB.busy) hideBar();
+      return;
+    }
+    HLB.pending = p;
+    if(HLB.mode !== "select"){
+      showBar("select", '<button type="button" data-act="paint">🖍️ 형광펜</button>');
+      HLB.hid = null;
+    }
+  }
+  function clearSelection(){
+    try{
+      var sel = window.getSelection();
+      if(sel && sel.removeAllRanges) sel.removeAllRanges();
+    }catch(e){}
+  }
+
+  function doPaint(){
+    var m = state.msg;
+    if(!m){ hideBar(); return; }
+    var ts = Date.now(), made = 0, used = 0;
+    var p = HLB.pending;
+    if(p){
+      p.ranges.forEach(function(r){
+        var para = paraAt(r.pi);
+        if(!para || para.textContent.slice(r.s, r.e) !== r.text) return;
+        if(paintRange(para, r.s, r.e, m, ts)) made++;
+        used++;
+      });
+    }
+    if(!made){
+      var sel = window.getSelection ? window.getSelection() : null;
+      if(sel && !sel.isCollapsed && sel.rangeCount){
+        var p2 = buildPending(sel.getRangeAt(0));
+        if(p2) p2.ranges.forEach(function(r){
+          var para = paraAt(r.pi);
+          if(!para || para.textContent.slice(r.s, r.e) !== r.text) return;
+          if(paintRange(para, r.s, r.e, m, ts)) made++;
+        });
+      }
+    }
+    HLB.pending = null;
+    hideBar();
+    clearSelection();
+    if(made) toast(made > 1 ? "형광펜 " + made + "곳에 표시했어요" : "형광펜으로 표시했어요");
+    else toast("표시할 곳을 다시 잡아 주세요");
+  }
+
+  function doDeleteMark(){
+    var hid = HLB.hid;
+    hideBar();
+    if(!hid) return;
+    removeHl(hid);
+    toast("형광펜을 지웠어요");
+  }
+
+  function bindBar(){
+    var bar = barEl();
+    if(!bar) return;
+    bar.addEventListener("mousedown", function(e){ e.preventDefault(); });
+    bar.addEventListener("touchstart", busyBriefly, {passive:true});
+    bar.addEventListener("pointerdown", busyBriefly, {passive:true});
+    bar.addEventListener("click", function(e){
+      var b = e.target && e.target.closest ? e.target.closest("button") : null;
+      if(!b) return;
+      var act = b.getAttribute("data-act");
+      if(act === "paint") doPaint();
+      else if(act === "del") doDeleteMark();
+      else if(act === "close") hideBar();
+    });
+  }
+  bindBar();
+
+  document.addEventListener("selectionchange", function(){ scheduleSync(140); });
+  document.addEventListener("mouseup", function(){ if(state.view === "read") scheduleSync(60); });
+  document.addEventListener("touchend", function(){ if(state.view === "read") scheduleSync(360); }, {passive:true});
+
+  /* 이미 칠한 형광펜을 누르면 지우기 바 */
+  document.addEventListener("click", function(e){
+    if(state.view !== "read") return;
+    var t = e.target;
+    if(!t || !t.closest) return;
+    if(t.closest("#hBar")) return;
+    if(t.closest(".vref")) return;
+    var mk = t.closest("mark.hl");
+    if(!mk){
+      if(HLB.mode === "mark") hideBar();
+      return;
+    }
+    HLB.hid = mk.getAttribute("data-hid");
+    showBar("mark", '<button type="button" data-act="del">형광펜 지우기</button>'
+      + '<span class="sep"></span>'
+      + '<button type="button" data-act="close">닫기</button>');
+  });
+
+  /* ---------- highlights view ---------- */
+  function renderHighlights(){
+    state.view = "highlights";
+    hideBar();
+    document.getElementById("rprog").hidden = true;
+    var arr = hlAll().slice().sort(function(a, b){ return (b.ts || 0) - (a.ts || 0); });
+    var html = '<div class="rhead"><div class="wrap" style="display:flex;align-items:center;gap:10px">'
+      + '<button class="icobtn" id="hlBack" aria-label="뒤로">←</button>'
+      + '<span class="meta"><b>하이라이트</b> · ' + arr.length + '개</span></div></div>'
+      + '<div class="wrap">';
+    if(!arr.length){
+      html += '<p class="empty">아직 형광펜으로 표시한 문장이 없습니다.<br>읽기 화면에서 글자를 잡고 <b>🖍️ 형광펜</b>을 눌러 보세요.</p>';
+    }else{
+      html += '<ul class="hl-list">';
+      arr.forEach(function(h){
+        var src = (h.bn || h.b || "") + " · " + (h.n ? "메시지 " + h.n : "부록");
+        html += '<li class="hl-item">'
+          + '<button class="hl-main" data-go="' + esc(h.b) + '/' + esc(h.n) + '/' + esc(h.id) + '">'
+          + '<p class="hl-src">' + esc(src) + '</p>'
+          + '<p class="hl-tx">' + esc(h.text) + '</p>'
+          + '<p class="hl-dt">' + esc(fmtHlDate(h.ts)) + (h.mt ? " · " + esc(h.mt) : "") + '</p>'
+          + '</button>'
+          + '<button class="hl-del" data-del="' + esc(h.id) + '" aria-label="삭제">삭제</button>'
+          + '</li>';
+      });
+      html += '</ul>';
+    }
+    html += '</div>';
+    document.getElementById("app").innerHTML = html;
+    window.scrollTo(0, 0);
+
+    document.getElementById("hlBack").addEventListener("click", function(){ location.hash = "#/"; });
+
+    document.querySelectorAll(".hl-main").forEach(function(b){
+      b.addEventListener("click", function(){
+        var parts = b.getAttribute("data-go").split("/");
+        var hash = "#/r/" + parts[0] + "/" + parts[1] + "?hl=" + encodeURIComponent(parts[2]);
+        if(location.hash === hash) scrollToHl(parts[2]);
+        else location.hash = hash;
+      });
+    });
+    document.querySelectorAll(".hl-del").forEach(function(b){
+      b.addEventListener("click", function(e){
+        e.preventDefault(); e.stopPropagation();
+        removeHl(b.getAttribute("data-del"));
+        toast("형광펜을 지웠어요");
+        renderHighlights();
+      });
+    });
   }
 
   /* ---------- recovery version verse lookup (rv.or.kr) ---------- */
@@ -902,10 +1368,23 @@
   function route(){
     if(rvIsOpen()) closeVerse();
     var h = decodeURIComponent((location.hash || "").replace(/^#/, ""));
+    var q = {};
+    var qi = h.indexOf("?");
+    if(qi >= 0){
+      h.slice(qi + 1).split("&").forEach(function(kv){
+        if(!kv) return;
+        var i = kv.indexOf("=");
+        var k = i < 0 ? kv : kv.slice(0, i);
+        var v = i < 0 ? "" : decodeURIComponent(kv.slice(i + 1));
+        q[k] = v;
+      });
+      h = h.slice(0, qi);
+    }
     var p = h.split("/").filter(Boolean);
     if(state.view === "read" && !(p[0] === "r")) saveScrollNow();
-    if(p[0] === "r" && p[1] && p[2] !== undefined){ showRead(p[1], Number(p[2])); return; }
+    if(p[0] === "r" && p[1] && p[2] !== undefined){ showRead(p[1], Number(p[2]), q.hl || null); return; }
     if(p[0] === "b" && p[1]){ showBook(p[1]); return; }
+    if(p[0] === "highlights"){ renderHighlights(); return; }
     renderHome();
   }
 
