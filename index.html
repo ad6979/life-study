@@ -542,9 +542,45 @@
   /* ---------- audio (시범: 창세기 1번 메시지에만) ---------- */
   var AUDIO = { "ot_01:1": "https://www.kgbr.co.kr/members/lifestudy_mp3/old/LS_01_%EC%B0%BD_001.mp3" };
   var AUD_RATES = [1, 1.25, 1.5, 2];
-  var AUD = { idx: 0 };
+  var LS_AUDIO_POS = "ls_audio_pos";     // { "ot_01:1": 123.4 }
+  var LS_AUDIO_RATE = "ls_audio_rate";   // "1.5"
+  var AUD_END_GAP = 3;                   // 종료 3초 이내는 끝까지 들은 것으로 보고 위치를 지움
+  var AUD = { idx: 0, save: null };
   function audioFor(m){ return (m && AUDIO[m.book_id + ":" + Number(m.num)]) || null; }
+  function audioPosAll(){
+    try{
+      var v = JSON.parse(localStorage.getItem(LS_AUDIO_POS) || "{}");
+      return (v && typeof v === "object" && !Array.isArray(v)) ? v : {};
+    }catch(e){ return {}; }
+  }
+  function getAudioPos(key){
+    var v = audioPosAll()[key];
+    return (typeof v === "number" && isFinite(v) && v > 0) ? v : 0;
+  }
+  function setAudioPos(key, t){
+    try{
+      var all = audioPosAll();
+      if(typeof t === "number" && isFinite(t) && t > 0) all[key] = Math.round(t * 10) / 10;
+      else delete all[key];
+      localStorage.setItem(LS_AUDIO_POS, JSON.stringify(all));
+    }catch(e){}
+  }
+  function getAudioRateIdx(){
+    try{
+      var v = Number(localStorage.getItem(LS_AUDIO_RATE));
+      for(var i = 0; i < AUD_RATES.length; i++) if(AUD_RATES[i] === v) return i;
+    }catch(e){}
+    return 0;
+  }
+  function setAudioRate(v){
+    try{ localStorage.setItem(LS_AUDIO_RATE, String(v)); }catch(e){}
+  }
+  function saveAudioNow(){
+    if(AUD.save){ try{ AUD.save(); }catch(e){} }
+  }
   function stopAudio(){
+    saveAudioNow();
+    AUD.save = null;
     var a = document.getElementById("abAudio");
     if(a){ try{ a.pause(); }catch(e){} }
   }
@@ -553,7 +589,7 @@
     var s = Math.floor(t), h = Math.floor(s / 3600), mm = Math.floor(s % 3600 / 60), ss = s % 60;
     return (h ? h + ":" + (mm < 10 ? "0" : "") : "") + mm + ":" + (ss < 10 ? "0" : "") + ss;
   }
-  function bindAudio(){
+  function bindAudio(key){
     var a = document.getElementById("abAudio");
     var btn = document.getElementById("abPlay");
     var seek = document.getElementById("abSeek");
@@ -564,6 +600,17 @@
     var rateBtn = document.getElementById("abRate");
     if(!a || !btn || !seek) return;
     var dragging = false, dragRatio = 0;
+    var restored = false, lastPosSave = 0;
+    AUD.idx = getAudioRateIdx();
+
+    function savePos(){
+      if(!restored) return;               // 메타데이터 준비 전에는 저장된 위치를 건드리지 않음
+      var t = a.currentTime, d = a.duration;
+      if(a.ended || !isFinite(t) || t <= 0){ setAudioPos(key, 0); return; }
+      if(isFinite(d) && d > 0 && d - t <= AUD_END_GAP){ setAudioPos(key, 0); return; }
+      setAudioPos(key, t);
+    }
+    AUD.save = savePos;
 
     function icon(){
       btn.innerHTML = a.paused
@@ -581,10 +628,12 @@
       cur.textContent = fmtTime(t);
       dur.textContent = ok ? fmtTime(d) : "0:00";
     }
-    function setRate(){
+    function setRate(store){
       var v = AUD_RATES[AUD.idx];
+      a.defaultPlaybackRate = v;
       a.playbackRate = v;
       rateBtn.textContent = (v === 1.25 ? "1.25" : v.toFixed(1)) + "×";
+      if(store) setAudioRate(v);
     }
     btn.addEventListener("click", function(){
       if(a.paused){
@@ -594,14 +643,36 @@
     });
     rateBtn.addEventListener("click", function(){
       AUD.idx = (AUD.idx + 1) % AUD_RATES.length;
-      setRate();
+      setRate(true);
     });
     a.addEventListener("play", icon);
-    a.addEventListener("pause", icon);
-    a.addEventListener("ended", function(){ icon(); paint(); });
-    a.addEventListener("loadedmetadata", paint);
+    a.addEventListener("pause", function(){ icon(); savePos(); });
+    function onMeta(){
+      a.playbackRate = AUD_RATES[AUD.idx];
+      if(!restored){
+        restored = true;
+        var p = getAudioPos(key), d = a.duration;
+        if(p > 0 && (!isFinite(d) || d <= 0 || d - p > AUD_END_GAP)){
+          try{ a.currentTime = p; }catch(e){}
+        } else if(p > 0){
+          setAudioPos(key, 0);
+        }
+      }
+      paint();
+    }
+    a.addEventListener("ended", function(){
+      setAudioPos(key, 0);
+      try{ a.currentTime = 0; }catch(e){}
+      icon(); paint();
+    });
+    a.addEventListener("loadedmetadata", onMeta);
     a.addEventListener("durationchange", paint);
-    a.addEventListener("timeupdate", function(){ if(!dragging) paint(); });
+    a.addEventListener("timeupdate", function(){
+      if(!dragging) paint();
+      var now = Date.now();
+      if(now - lastPosSave >= 1500){ lastPosSave = now; if(!dragging) savePos(); }
+    });
+    a.addEventListener("seeked", function(){ if(!dragging) paint(); savePos(); });
     a.addEventListener("error", function(){ dur.textContent = "--:--"; toast("오디오를 불러오지 못했어요"); });
 
     function ratioAt(ev){
@@ -638,7 +709,8 @@
       }
     });
 
-    setRate(); icon(); paint();
+    setRate(false); icon();
+    if(a.readyState >= 1) onMeta(); else paint();
   }
   function audioBarHtml(url){
     return '<div class="abar" id="abar">'
@@ -685,7 +757,7 @@
 
     document.getElementById("app").innerHTML = html;
     document.getElementById("back2").addEventListener("click", function(){ location.hash = "#/b/" + m.book_id; });
-    if(audioUrl) bindAudio();
+    if(audioUrl) bindAudio(m.book_id + ":" + Number(m.num));
 
     var prog = document.getElementById("rprog");
     prog.hidden = false; prog.style.height = "0px";
@@ -1533,8 +1605,8 @@
     var y = window.scrollY || 0;
     if(y + window.innerHeight >= document.body.scrollHeight - 80) reachedBottom();
   }, {passive:true});
-  window.addEventListener("pagehide", saveScrollNow);
-  document.addEventListener("visibilitychange", function(){ if(document.hidden) saveScrollNow(); });
+  window.addEventListener("pagehide", function(){ saveScrollNow(); saveAudioNow(); });
+  document.addEventListener("visibilitychange", function(){ if(document.hidden){ saveScrollNow(); saveAudioNow(); } });
 
   loadBooks();
 
