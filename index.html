@@ -584,7 +584,7 @@
     function setRate(){
       var v = AUD_RATES[AUD.idx];
       a.playbackRate = v;
-      rateBtn.textContent = v === 1 ? "1.0×" : v + "×";
+      rateBtn.textContent = (v === 1.25 ? "1.25" : v.toFixed(1)) + "×";
     }
     btn.addEventListener("click", function(){
       if(a.paused){
