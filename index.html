@@ -132,9 +132,15 @@
   .msghead h2{margin:0; font-size:20px; line-height:1.45; font-weight:600; letter-spacing:-0.02em}
   .msghead .rule{width:26px; height:1px; background:var(--accent); opacity:.6; margin:18px 0 0}
 
-  /* ---------- audio bar (시범: 창세기 1번) ---------- */
-  .abar{display:flex; align-items:center; gap:12px; margin:16px 0 0; padding:11px 0;
+  /* ---------- audio bar ---------- */
+  .abar{display:flex; flex-direction:column; gap:8px; margin:16px 0 0; padding:11px 0;
         border-top:1px solid var(--line); border-bottom:1px solid var(--line)}
+  .abar-row{display:flex; align-items:center; gap:12px}
+  .ab-parts{display:flex; flex-wrap:wrap; gap:6px}
+  .ab-part{font-size:12px; letter-spacing:0; line-height:1.35; color:var(--muted);
+           border:1px solid var(--line); border-radius:20px; padding:4px 11px}
+  .ab-part.on{color:var(--accent); border-color:var(--accent); background:var(--accent-soft); font-weight:600}
+  .ab-part:active{background:var(--accent-soft)}
   .ab-play{width:34px; height:34px; flex:none; border-radius:50%; border:1.5px solid var(--accent);
            color:var(--accent); display:flex; align-items:center; justify-content:center}
   .ab-play:active{background:var(--accent-soft)}
@@ -337,9 +343,10 @@
   var DATA = new URL("data/", document.baseURI).href;
 
   function loadBooks(){
-    fetch(DATA + "books.json", {cache:"no-cache"}).then(function(r){ return r.json(); }).then(function(j){
-      state.books = (j && j.books) || []; done();
-    }).catch(function(){ state.books = []; done(); });
+    var pBooks = fetch(DATA + "books.json", {cache:"no-cache"}).then(function(r){ return r.json(); })
+      .then(function(j){ state.books = (j && j.books) || []; })
+      .catch(function(){ state.books = []; });
+    Promise.all([pBooks, loadAudio()]).then(done);
     function done(){
       state.books.forEach(function(b){ state.byId[b.id] = b; });
       route();
@@ -559,14 +566,61 @@
       .catch(function(){ document.getElementById("app").innerHTML = '<div class="wrap"><div class="empty">메시지를 불러오지 못했습니다.</div></div>'; });
   }
 
-  /* ---------- audio (시범: 창세기 1번 메시지에만) ---------- */
-  var AUDIO = { "ot_01:1": "https://www.kgbr.co.kr/members/lifestudy_mp3/old/LS_01_%EC%B0%BD_001.mp3" };
+  /* ---------- audio ---------- */
+  // data/audio.json
+  //   books[book_id][메시지번호] = [url, ...]  (두 개 이상이면 1부·2부, 1부 끝나면 2부 자동 재생)
+  //   extras["book_id:num"] = [{label, url}]  (같은 메시지 화면의 오디오 바에서 고를 수 있는 추가 음원)
+  var AUDIO_BOOKS = {};
+  var AUDIO_EXTRAS = {};
   var AUD_RATES = [1, 1.25, 1.5, 2];
-  var LS_AUDIO_POS = "ls_audio_pos";     // { "ot_01:1": 123.4 }
+  var LS_AUDIO_POS = "ls_audio_pos";     // { "ot_01:1": 123.4, "ot_26:1:0": 12.3 }
   var LS_AUDIO_RATE = "ls_audio_rate";   // "1.5"
   var AUD_END_GAP = 3;                   // 종료 3초 이내는 끝까지 들은 것으로 보고 위치를 지움
-  var AUD = { idx: 0, save: null };
-  function audioFor(m){ return (m && AUDIO[m.book_id + ":" + Number(m.num)]) || null; }
+  var AUD = { idx: 0, save: null, tracks: null, cur: 0 };
+
+  function loadAudio(){
+    return fetch(DATA + "audio.json", {cache:"no-cache"}).then(function(r){ return r.json(); }).then(function(j){
+      AUDIO_BOOKS = (j && j.books) || {};
+      AUDIO_EXTRAS = (j && j.extras) || {};
+    }).catch(function(){
+      AUDIO_BOOKS = {}; AUDIO_EXTRAS = {};
+    });
+  }
+
+  function audioTracksFor(m){
+    if(!m) return null;
+    var bid = m.book_id, num = Number(m.num);
+    var key = bid + ":" + num;
+    var book = AUDIO_BOOKS[bid];
+    var urls = book ? book[String(num)] : null;
+    if(typeof urls === "string") urls = [urls];
+    if(!urls || !urls.length) urls = null;
+    var extras = AUDIO_EXTRAS[key] || [];
+    if(!urls && !extras.length) return null;
+    var total = (urls ? urls.length : 0) + extras.length;
+    var multi = !!urls && urls.length > 1;
+    var tracks = [];
+    if(urls){
+      for(var i = 0; i < urls.length; i++){
+        tracks.push({
+          url: urls[i],
+          kind: multi ? "part" : "main",
+          label: multi ? ((i + 1) + "부") : (total > 1 ? ("메시지 " + num) : ""),
+          posKey: total > 1 ? (key + ":" + tracks.length) : key
+        });
+      }
+    }
+    for(var j = 0; j < extras.length; j++){
+      tracks.push({
+        url: extras[j].url,
+        kind: "extra",
+        label: extras[j].label || ("추가 음원 " + (j + 1)),
+        posKey: total > 1 ? (key + ":" + tracks.length) : key
+      });
+    }
+    return tracks;
+  }
+
   function audioPosAll(){
     try{
       var v = JSON.parse(localStorage.getItem(LS_AUDIO_POS) || "{}");
@@ -609,7 +663,7 @@
     var s = Math.floor(t), h = Math.floor(s / 3600), mm = Math.floor(s % 3600 / 60), ss = s % 60;
     return (h ? h + ":" + (mm < 10 ? "0" : "") : "") + mm + ":" + (ss < 10 ? "0" : "") + ss;
   }
-  function bindAudio(key){
+  function bindAudio(tracks){
     var a = document.getElementById("abAudio");
     var btn = document.getElementById("abPlay");
     var seek = document.getElementById("abSeek");
@@ -618,17 +672,23 @@
     var cur = document.getElementById("abCur");
     var dur = document.getElementById("abDur");
     var rateBtn = document.getElementById("abRate");
+    var parts = document.getElementById("abParts");
     if(!a || !btn || !seek) return;
     var dragging = false, dragRatio = 0;
-    var restored = false, lastPosSave = 0;
+    var restored = false, lastPosSave = 0, pendingPlay = false;
     AUD.idx = getAudioRateIdx();
+    AUD.tracks = tracks;
+    AUD.cur = 0;
+
+    function track(){ return tracks[AUD.cur]; }
+    function trackKey(){ return track().posKey; }
 
     function savePos(){
       if(!restored) return;               // 메타데이터 준비 전에는 저장된 위치를 건드리지 않음
       var t = a.currentTime, d = a.duration;
-      if(a.ended || !isFinite(t) || t <= 0){ setAudioPos(key, 0); return; }
-      if(isFinite(d) && d > 0 && d - t <= AUD_END_GAP){ setAudioPos(key, 0); return; }
-      setAudioPos(key, t);
+      if(a.ended || !isFinite(t) || t <= 0){ setAudioPos(trackKey(), 0); return; }
+      if(isFinite(d) && d > 0 && d - t <= AUD_END_GAP){ setAudioPos(trackKey(), 0); return; }
+      setAudioPos(trackKey(), t);
     }
     AUD.save = savePos;
 
@@ -655,33 +715,80 @@
       rateBtn.textContent = (v === 1.25 ? "1.25" : v.toFixed(1)) + "×";
       if(store) setAudioRate(v);
     }
+    function updateParts(){
+      if(!parts) return;
+      var bs = parts.querySelectorAll(".ab-part");
+      for(var i = 0; i < bs.length; i++){
+        var on = Number(bs[i].getAttribute("data-i")) === AUD.cur;
+        bs[i].classList.toggle("on", on);
+        bs[i].setAttribute("aria-selected", on ? "true" : "false");
+      }
+    }
+    function playNow(){
+      var p = a.play();
+      if(p && p.catch) p.catch(function(){ toast("오디오를 재생하지 못했어요"); });
+    }
+    function switchTrack(i, autoplay){
+      if(i < 0 || i >= tracks.length) return;
+      if(i !== AUD.cur) savePos();
+      AUD.cur = i;
+      restored = false;
+      dragging = false;
+      pendingPlay = !!autoplay;
+      a.src = tracks[i].url;
+      a.load();
+      updateParts();
+      setRate(false);
+      icon();
+      paint();
+      if(!autoplay && !a.paused) a.pause();
+    }
     btn.addEventListener("click", function(){
       if(a.paused){
-        var p = a.play();
-        if(p && p.catch) p.catch(function(){ toast("오디오를 재생하지 못했어요"); });
+        pendingPlay = false;
+        playNow();
       } else { a.pause(); }
     });
     rateBtn.addEventListener("click", function(){
       AUD.idx = (AUD.idx + 1) % AUD_RATES.length;
       setRate(true);
     });
+    if(parts){
+      var pbs = parts.querySelectorAll(".ab-part");
+      Array.prototype.forEach.call(pbs, function(pb){
+        pb.addEventListener("click", function(){
+          var i = Number(pb.getAttribute("data-i"));
+          if(i === AUD.cur) return;
+          switchTrack(i, !a.paused);
+        });
+      });
+    }
     a.addEventListener("play", icon);
     a.addEventListener("pause", function(){ icon(); savePos(); });
     function onMeta(){
       a.playbackRate = AUD_RATES[AUD.idx];
       if(!restored){
         restored = true;
-        var p = getAudioPos(key), d = a.duration;
+        var p = getAudioPos(trackKey()), d = a.duration;
         if(p > 0 && (!isFinite(d) || d <= 0 || d - p > AUD_END_GAP)){
           try{ a.currentTime = p; }catch(e){}
         } else if(p > 0){
-          setAudioPos(key, 0);
+          setAudioPos(trackKey(), 0);
         }
       }
       paint();
+      if(pendingPlay){
+        pendingPlay = false;
+        playNow();
+      }
     }
     a.addEventListener("ended", function(){
-      setAudioPos(key, 0);
+      var t = track();
+      setAudioPos(t.posKey, 0);
+      if(t.kind === "part" && AUD.cur + 1 < tracks.length && tracks[AUD.cur + 1].kind === "part"){
+        switchTrack(AUD.cur + 1, true);   // 1부가 끝나면 2부 자동 재생
+        return;
+      }
       try{ a.currentTime = 0; }catch(e){}
       icon(); paint();
     });
@@ -732,15 +839,26 @@
     setRate(false); icon();
     if(a.readyState >= 1) onMeta(); else paint();
   }
-  function audioBarHtml(url){
+  function audioBarHtml(tracks){
+    var parts = "";
+    if(tracks.length > 1){
+      parts = '<div class="ab-parts" id="abParts" role="tablist" aria-label="오디오 선택">';
+      for(var i = 0; i < tracks.length; i++){
+        parts += '<button type="button" class="ab-part' + (i === 0 ? " on" : "") + '" data-i="' + i + '" role="tab" aria-selected="' + (i === 0 ? "true" : "false") + '">' + esc(tracks[i].label) + '</button>';
+      }
+      parts += '</div>';
+    }
     return '<div class="abar" id="abar">'
-      + '<audio id="abAudio" hidden preload="metadata" src="' + esc(url) + '"></audio>'
+      + parts
+      + '<div class="abar-row">'
+      + '<audio id="abAudio" hidden preload="metadata" src="' + esc(tracks[0].url) + '"></audio>'
       + '<button type="button" class="ab-play" id="abPlay" aria-label="재생"></button>'
       + '<div class="ab-mid">'
       + '<div class="ab-seek" id="abSeek" role="slider" tabindex="0" aria-label="재생 위치" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">'
       + '<span class="ab-fill" id="abFill"></span><span class="ab-knob" id="abKnob"></span></div>'
       + '<div class="ab-time"><span id="abCur">0:00</span> / <span id="abDur">0:00</span></div></div>'
-      + '<button type="button" class="ab-rate" id="abRate" aria-label="재생 속도">1.0×</button></div>';
+      + '<button type="button" class="ab-rate" id="abRate" aria-label="재생 속도">1.0×</button>'
+      + '</div></div>';
   }
 
   function renderRead(){
@@ -748,7 +866,7 @@
     stopAudio();
     var label = m.num ? "메시지 " + m.num : "부록";
     var title = m.title || "";
-    var audioUrl = audioFor(m);
+    var audioTracks = audioTracksFor(m);
     VREFS = [];
     CUR_BOOK = BY_NAME[m.book_name] || null;
     LAST_BOOK = CUR_BOOK;
@@ -764,7 +882,7 @@
       + '<div class="msghead"><p class="n">' + esc(label) + '</p>'
       + (title ? '<h2>' + esc(title) + '</h2>' : '')
       + '<div class="rule"></div></div>'
-      + (audioUrl ? audioBarHtml(audioUrl) : '')
+      + (audioTracks ? audioBarHtml(audioTracks) : '')
       + '<article class="body" id="body">' + paras + '</article>'
       + '<nav class="pager">'
       + (m.prev_num !== null && m.prev_num !== undefined
@@ -777,7 +895,7 @@
 
     document.getElementById("app").innerHTML = html;
     document.getElementById("back2").addEventListener("click", function(){ location.hash = "#/b/" + m.book_id; });
-    if(audioUrl) bindAudio(m.book_id + ":" + Number(m.num));
+    if(audioTracks) bindAudio(audioTracks);
 
     var prog = document.getElementById("rprog");
     prog.hidden = false; prog.style.height = "0px";
