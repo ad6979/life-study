@@ -132,6 +132,26 @@
   .msghead h2{margin:0; font-size:20px; line-height:1.45; font-weight:600; letter-spacing:-0.02em}
   .msghead .rule{width:26px; height:1px; background:var(--accent); opacity:.6; margin:18px 0 0}
 
+  /* ---------- audio bar (시범: 창세기 1번) ---------- */
+  .abar{display:flex; align-items:center; gap:12px; margin:16px 0 0; padding:11px 0;
+        border-top:1px solid var(--line); border-bottom:1px solid var(--line)}
+  .ab-play{width:34px; height:34px; flex:none; border-radius:50%; border:1.5px solid var(--accent);
+           color:var(--accent); display:flex; align-items:center; justify-content:center}
+  .ab-play:active{background:var(--accent-soft)}
+  .ab-play svg{width:13px; height:13px; display:block; fill:currentColor}
+  .ab-mid{flex:1; min-width:0}
+  .ab-seek{position:relative; height:22px; cursor:pointer; touch-action:none; display:flex; align-items:center}
+  .ab-seek::before{content:""; position:absolute; left:0; right:0; height:3px; border-radius:2px; background:var(--line)}
+  .ab-seek:focus{outline:none}
+  .ab-seek:focus-visible::before{background:var(--accent-soft)}
+  .ab-fill{position:absolute; left:0; height:3px; border-radius:2px; background:var(--accent); width:0}
+  .ab-knob{position:absolute; width:11px; height:11px; border-radius:50%; background:var(--accent);
+           transform:translateX(-50%); left:0}
+  .ab-time{font-size:11.5px; color:var(--muted); letter-spacing:0; font-variant-numeric:tabular-nums; margin-top:1px}
+  .ab-rate{flex:none; font-size:12px; color:var(--accent); letter-spacing:0; font-variant-numeric:tabular-nums;
+           border:1px solid var(--line); border-radius:20px; padding:4px 9px; min-width:48px; text-align:center}
+  .ab-rate:active{background:var(--accent-soft)}
+
   .body{padding:26px 0 0; font-family:"Pretendard Variable",Pretendard,-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;
         font-size:var(--read-h); line-height:1.85; letter-spacing:-0.01em; word-break:normal; overflow-wrap:break-word}
   .body p{margin:0 0 1.05em}
@@ -519,10 +539,124 @@
       .catch(function(){ document.getElementById("app").innerHTML = '<div class="wrap"><div class="empty">메시지를 불러오지 못했습니다.</div></div>'; });
   }
 
+  /* ---------- audio (시범: 창세기 1번 메시지에만) ---------- */
+  var AUDIO = { "ot_01:1": "https://www.kgbr.co.kr/members/lifestudy_mp3/old/LS_01_%EC%B0%BD_001.mp3" };
+  var AUD_RATES = [1, 1.25, 1.5, 2];
+  var AUD = { idx: 0 };
+  function audioFor(m){ return (m && AUDIO[m.book_id + ":" + Number(m.num)]) || null; }
+  function stopAudio(){
+    var a = document.getElementById("abAudio");
+    if(a){ try{ a.pause(); }catch(e){} }
+  }
+  function fmtTime(t){
+    if(!isFinite(t) || t < 0) t = 0;
+    var s = Math.floor(t), h = Math.floor(s / 3600), mm = Math.floor(s % 3600 / 60), ss = s % 60;
+    return (h ? h + ":" + (mm < 10 ? "0" : "") : "") + mm + ":" + (ss < 10 ? "0" : "") + ss;
+  }
+  function bindAudio(){
+    var a = document.getElementById("abAudio");
+    var btn = document.getElementById("abPlay");
+    var seek = document.getElementById("abSeek");
+    var fill = document.getElementById("abFill");
+    var knob = document.getElementById("abKnob");
+    var cur = document.getElementById("abCur");
+    var dur = document.getElementById("abDur");
+    var rateBtn = document.getElementById("abRate");
+    if(!a || !btn || !seek) return;
+    var dragging = false, dragRatio = 0;
+
+    function icon(){
+      btn.innerHTML = a.paused
+        ? '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 2.5v11l9-5.5z"/></svg>'
+        : '<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3.5" y="2.5" width="3" height="11" rx=".7"/><rect x="9.5" y="2.5" width="3" height="11" rx=".7"/></svg>';
+      btn.setAttribute("aria-label", a.paused ? "재생" : "일시정지");
+    }
+    function paint(){
+      var d = a.duration, ok = isFinite(d) && d > 0;
+      var t = dragging ? dragRatio * (ok ? d : 0) : a.currentTime;
+      var r = ok ? Math.max(0, Math.min(1, t / d)) : 0;
+      fill.style.width = (r * 100) + "%";
+      knob.style.left = (r * 100) + "%";
+      seek.setAttribute("aria-valuenow", Math.round(r * 100));
+      cur.textContent = fmtTime(t);
+      dur.textContent = ok ? fmtTime(d) : "0:00";
+    }
+    function setRate(){
+      var v = AUD_RATES[AUD.idx];
+      a.playbackRate = v;
+      rateBtn.textContent = v === 1 ? "1.0×" : v + "×";
+    }
+    btn.addEventListener("click", function(){
+      if(a.paused){
+        var p = a.play();
+        if(p && p.catch) p.catch(function(){ toast("오디오를 재생하지 못했어요"); });
+      } else { a.pause(); }
+    });
+    rateBtn.addEventListener("click", function(){
+      AUD.idx = (AUD.idx + 1) % AUD_RATES.length;
+      setRate();
+    });
+    a.addEventListener("play", icon);
+    a.addEventListener("pause", icon);
+    a.addEventListener("ended", function(){ icon(); paint(); });
+    a.addEventListener("loadedmetadata", paint);
+    a.addEventListener("durationchange", paint);
+    a.addEventListener("timeupdate", function(){ if(!dragging) paint(); });
+    a.addEventListener("error", function(){ dur.textContent = "--:--"; toast("오디오를 불러오지 못했어요"); });
+
+    function ratioAt(ev){
+      var r = seek.getBoundingClientRect();
+      return r.width > 0 ? Math.max(0, Math.min(1, (ev.clientX - r.left) / r.width)) : 0;
+    }
+    seek.addEventListener("pointerdown", function(ev){
+      if(ev.button !== undefined && ev.button !== 0) return;
+      ev.preventDefault();
+      dragging = true; dragRatio = ratioAt(ev);
+      try{ seek.setPointerCapture(ev.pointerId); }catch(e){}
+      paint();
+    });
+    seek.addEventListener("pointermove", function(ev){
+      if(!dragging) return;
+      dragRatio = ratioAt(ev); paint();
+    });
+    function endSeek(ev){
+      if(!dragging) return;
+      dragging = false;
+      try{ seek.releasePointerCapture(ev.pointerId); }catch(e){}
+      var d = a.duration;
+      if(isFinite(d) && d > 0) a.currentTime = dragRatio * d;
+      paint();
+    }
+    seek.addEventListener("pointerup", endSeek);
+    seek.addEventListener("pointercancel", function(){ dragging = false; paint(); });
+    seek.addEventListener("keydown", function(ev){
+      var d = a.duration; if(!isFinite(d) || d <= 0) return;
+      if(ev.key === "ArrowRight" || ev.key === "ArrowLeft"){
+        ev.preventDefault();
+        a.currentTime = Math.max(0, Math.min(d, a.currentTime + (ev.key === "ArrowRight" ? 5 : -5)));
+        paint();
+      }
+    });
+
+    setRate(); icon(); paint();
+  }
+  function audioBarHtml(url){
+    return '<div class="abar" id="abar">'
+      + '<audio id="abAudio" hidden preload="metadata" src="' + esc(url) + '"></audio>'
+      + '<button type="button" class="ab-play" id="abPlay" aria-label="재생"></button>'
+      + '<div class="ab-mid">'
+      + '<div class="ab-seek" id="abSeek" role="slider" tabindex="0" aria-label="재생 위치" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">'
+      + '<span class="ab-fill" id="abFill"></span><span class="ab-knob" id="abKnob"></span></div>'
+      + '<div class="ab-time"><span id="abCur">0:00</span> / <span id="abDur">0:00</span></div></div>'
+      + '<button type="button" class="ab-rate" id="abRate" aria-label="재생 속도">1.0×</button></div>';
+  }
+
   function renderRead(){
     var m = state.msg;
+    stopAudio();
     var label = m.num ? "메시지 " + m.num : "부록";
     var title = m.title || "";
+    var audioUrl = audioFor(m);
     VREFS = [];
     CUR_BOOK = BY_NAME[m.book_name] || null;
     LAST_BOOK = CUR_BOOK;
@@ -538,6 +672,7 @@
       + '<div class="msghead"><p class="n">' + esc(label) + '</p>'
       + (title ? '<h2>' + esc(title) + '</h2>' : '')
       + '<div class="rule"></div></div>'
+      + (audioUrl ? audioBarHtml(audioUrl) : '')
       + '<article class="body" id="body">' + paras + '</article>'
       + '<nav class="pager">'
       + (m.prev_num !== null && m.prev_num !== undefined
@@ -550,6 +685,7 @@
 
     document.getElementById("app").innerHTML = html;
     document.getElementById("back2").addEventListener("click", function(){ location.hash = "#/b/" + m.book_id; });
+    if(audioUrl) bindAudio();
 
     var prog = document.getElementById("rprog");
     prog.hidden = false; prog.style.height = "0px";
@@ -1382,6 +1518,7 @@
     }
     var p = h.split("/").filter(Boolean);
     if(state.view === "read" && !(p[0] === "r")) saveScrollNow();
+    if(!(state.view === "read" && p[0] === "r" && p[1] === state.bookId && Number(p[2]) === state.num)) stopAudio();
     if(p[0] === "r" && p[1] && p[2] !== undefined){ showRead(p[1], Number(p[2]), q.hl || null); return; }
     if(p[0] === "b" && p[1]){ showBook(p[1]); return; }
     if(p[0] === "highlights"){ renderHighlights(); return; }
