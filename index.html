@@ -255,6 +255,22 @@
   .hl-main:active .hl-tx{color:var(--accent)}
   .hl-del{flex:none; font-size:12px; color:var(--muted); letter-spacing:0; padding:6px 2px 6px 6px}
   .hl-del:active{color:#c0392b}
+
+  /* ---------- bookmark (여기까지 읽음) ---------- */
+  .body .has-bm{margin-bottom:.4em}
+  .bm{display:flex; align-items:center; gap:9px; margin:0 0 1.35em; padding:10px 0;
+      cursor:pointer; -webkit-user-select:none; user-select:none; touch-action:manipulation}
+  .bm-l{flex:1; height:1px; background:var(--accent); opacity:.72}
+  .bm-t{flex:none; font-size:11px; font-weight:600; letter-spacing:.05em; color:var(--accent);
+        line-height:1; padding:0 1px}
+  .bm:active .bm-l{opacity:1}
+  .bm:active .bm-t{opacity:.7}
+  .mi.bmk{background:var(--accent-soft)}
+  .mi-bmk{flex:none; margin-left:-4px; display:inline-flex; align-items:center; gap:3px;
+          font-size:11px; font-weight:600; letter-spacing:0; color:var(--accent);
+          border:1px solid var(--accent); border-radius:20px; padding:2px 7px 2px 5px;
+          line-height:1.15; white-space:nowrap}
+  .mi-bmk svg{width:8px; height:10px; display:block; fill:currentColor}
 </style>
 </head>
 <body>
@@ -434,6 +450,7 @@
     var numbered = msgs.filter(function(m){ return !m.appendix; });
     var readN = numbered.filter(function(m){ return has[m.num]; }).length;
 
+    var bms = bmAll();
     var html = '<div class="hdr"><div class="wrap">'
       + '<div class="row"><button class="icobtn" id="back" aria-label="뒤로">←</button>'
       + '<span class="ttl">' + esc(b.name) + '</span>'
@@ -450,12 +467,15 @@
     }
     msgs.forEach(function(m){
       var on = has[m.num];
+      var bmk = bmOf(bms, b.id, m.num);
       var label = m.appendix ? "부록" : String(m.num);
       var ttl = m.title ? esc(m.title) : (m.appendix ? "부록" : "메시지 " + m.num);
-      html += '<li class="mi' + (on ? " read" : "") + '" data-num="' + m.num + '">'
+      html += '<li class="mi' + (on ? " read" : "") + (bmk ? " bmk" : "") + '" data-num="' + m.num + '">'
         + '<a class="mi-main" href="#/r/' + esc(b.id) + "/" + m.num + '">'
         + '<span class="num">' + esc(label) + '</span>'
-        + '<span class="ttl' + (m.title ? "" : " none") + '">' + ttl + '</span></a>'
+        + '<span class="ttl' + (m.title ? "" : " none") + '">' + ttl + '</span>'
+        + (bmk ? '<span class="mi-bmk" aria-label="여기까지 읽음 책갈피"><svg viewBox="0 0 8 10" aria-hidden="true"><path d="M0 0h8v10L4 7.2 0 10z"/></svg>여기까지</span>' : '')
+        + '</a>'
         + '<button class="ck' + (on ? " on" : "") + '" aria-label="읽음 표시"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3.5 8.5 6.5 11.5 12.5 4.5"/></svg></button></li>';
     });
     html += '</ul>';
@@ -767,6 +787,7 @@
                y:state.restoreY || 0, ts:Date.now()});
 
     paintStored(m);
+    var bmEl = paintBookmark(m);
 
     requestAnimationFrame(function(){
       if(state.hlTarget){
@@ -775,6 +796,14 @@
         window.scrollTo(0, 0);
         setTimeout(function(){ scrollToHl(hid); }, 90);
         setTimeout(function(){ onScroll(); }, 900);
+      } else if(bmEl){
+        var by = scrollToBookmark(false);
+        if(by !== null){
+          setTimeout(function(){
+            if(state.view === "read" && state.msg === m &&
+               (window.scrollY || 0) === by) scrollToBookmark(false);
+          }, 240);
+        }
       } else {
         window.scrollTo(0, state.restoreY || 0);
       }
@@ -782,7 +811,7 @@
       setTimeout(function(){ watchBottom(); }, 60);
     });
 
-    if(state.restoreY && state.restoreY + window.innerHeight >= document.body.scrollHeight - 80) markReadUI(true);
+    if(!bmEl && state.restoreY && state.restoreY + window.innerHeight >= document.body.scrollHeight - 80) markReadUI(true);
   }
 
   function onScroll(){
@@ -1077,6 +1106,82 @@
     pulse(mk);
   }
 
+  /* ---------- bookmark (여기까지 읽음) ---------- */
+  var LS_BM = "ls_bookmarks";
+  function bmAll(){
+    try{
+      var v = JSON.parse(localStorage.getItem(LS_BM) || "{}");
+      return (v && typeof v === "object" && !Array.isArray(v)) ? v : {};
+    }catch(e){ return {}; }
+  }
+  function bmSave(all){
+    try{ localStorage.setItem(LS_BM, JSON.stringify(all)); }catch(e){}
+  }
+  function bmKey(m){ return m.book_id + ":" + Number(m.num); }
+  function bmOf(all, bookId, num){
+    var o = all[bookId + ":" + Number(num)];
+    return (o && typeof o.idx === "number" && isFinite(o.idx) && o.idx >= 0) ? o : null;
+  }
+  function bmGet(m){ return bmOf(bmAll(), m.book_id, m.num); }
+
+  /* 책갈피 선은 문단 바로 아래(형제)에 들어간다. 한 메시지에 하나만 유지 */
+  function paintBookmark(m){
+    var old = document.querySelectorAll(".bm");
+    for(var i = 0; i < old.length; i++) if(old[i].parentNode) old[i].parentNode.removeChild(old[i]);
+    var hot = document.querySelectorAll(".body .has-bm");
+    for(i = 0; i < hot.length; i++) hot[i].classList.remove("has-bm");
+    var bm = bmGet(m);
+    if(!bm) return null;
+    var para = paraAt(bm.idx);
+    if(!para) return null;
+    para.classList.add("has-bm");
+    var el = document.createElement("div");
+    el.className = "bm";
+    el.setAttribute("role", "button");
+    el.setAttribute("tabindex", "0");
+    el.setAttribute("aria-label", "여기까지 읽음 책갈피, 누르면 지우기");
+    el.innerHTML = '<span class="bm-l"></span><span class="bm-t">여기까지 읽음</span><span class="bm-l"></span>';
+    para.parentNode.insertBefore(el, para.nextSibling);
+    return el;
+  }
+
+  function setBookmark(m, pi){
+    var para = paraAt(pi);
+    if(!para) return false;
+    var all = bmAll();
+    all[bmKey(m)] = { idx: pi };
+    bmSave(all);
+    paintBookmark(m);
+    return true;
+  }
+
+  function removeBookmark(m){
+    var k = bmKey(m);
+    var all = bmAll();
+    if(!all[k]) return;
+    delete all[k];
+    bmSave(all);
+    paintBookmark(m);
+  }
+
+  /* 책갈피 선이 화면 위쪽 35% 부근(헤더 바로 아래)에 오도록 스크롤 */
+  function scrollToBookmark(smooth){
+    var el = document.querySelector(".bm");
+    if(!el) return null;
+    var hdr = document.querySelector(".rhead");
+    var hh = hdr ? hdr.offsetHeight : 0;
+    var docTop = el.getBoundingClientRect().top + (window.scrollY || window.pageYOffset || 0);
+    var avail = Math.max(120, window.innerHeight - hh);
+    var target = Math.round(docTop - hh - avail * 0.35);
+    if(target < 0) target = 0;
+    if(smooth){
+      try{ window.scrollTo({top:target, behavior:"smooth"}); }catch(e){ window.scrollTo(0, target); }
+    } else {
+      window.scrollTo(0, target);
+    }
+    return target;
+  }
+
   /* ---------- floating bar ---------- */
   function barEl(){ return document.getElementById("hBar"); }
   function showBar(kind, html){
@@ -1119,7 +1224,9 @@
     }
     HLB.pending = p;
     if(HLB.mode !== "select"){
-      showBar("select", '<button type="button" data-act="paint">🖍️ 형광펜</button>');
+      showBar("select", '<button type="button" data-act="bm">🔖 여기까지 읽음</button>'
+        + '<span class="sep"></span>'
+        + '<button type="button" data-act="paint">🖍️ 형광펜</button>');
       HLB.hid = null;
     }
   }
@@ -1169,6 +1276,35 @@
     toast("형광펜을 지웠어요");
   }
 
+  function doBookmark(){
+    var m = state.msg;
+    if(!m){ hideBar(); return; }
+    var p = HLB.pending;
+    var pi = null;
+    if(p && p.ranges && p.ranges.length) pi = p.ranges[p.ranges.length - 1].pi;
+    if(pi === null){
+      var sel = window.getSelection ? window.getSelection() : null;
+      if(sel && !sel.isCollapsed && sel.rangeCount){
+        var p2 = buildPending(sel.getRangeAt(0));
+        if(p2 && p2.ranges.length) pi = p2.ranges[p2.ranges.length - 1].pi;
+      }
+    }
+    HLB.pending = null;
+    hideBar();
+    clearSelection();
+    if(pi === null){ toast("책갈피 위치를 다시 잡아 주세요"); return; }
+    if(setBookmark(m, pi)) toast("여기까지 읽음으로 표시했어요");
+    else toast("책갈피 위치를 찾지 못했어요");
+  }
+
+  function doDeleteBookmark(){
+    var m = state.msg;
+    hideBar();
+    if(!m) return;
+    removeBookmark(m);
+    toast("책갈피를 지웠어요");
+  }
+
   function bindBar(){
     var bar = barEl();
     if(!bar) return;
@@ -1180,6 +1316,8 @@
       if(!b) return;
       var act = b.getAttribute("data-act");
       if(act === "paint") doPaint();
+      else if(act === "bm") doBookmark();
+      else if(act === "bm-del") doDeleteBookmark();
       else if(act === "del") doDeleteMark();
       else if(act === "close") hideBar();
     });
@@ -1197,9 +1335,17 @@
     if(!t || !t.closest) return;
     if(t.closest("#hBar")) return;
     if(t.closest(".vref")) return;
+    var bmEl = t.closest(".bm");
+    if(bmEl){
+      clearSelection();
+      showBar("bm", '<button type="button" data-act="bm-del">책갈피 지우기</button>'
+        + '<span class="sep"></span>'
+        + '<button type="button" data-act="close">닫기</button>');
+      return;
+    }
     var mk = t.closest("mark.hl");
     if(!mk){
-      if(HLB.mode === "mark") hideBar();
+      if(HLB.mode === "mark" || HLB.mode === "bm") hideBar();
       return;
     }
     HLB.hid = mk.getAttribute("data-hid");
