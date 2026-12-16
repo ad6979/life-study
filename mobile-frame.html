@@ -11,7 +11,15 @@
 <body>
 <iframe id="mf" title="라이프스터디 모바일 미리보기"></iframe>
 <script>
-  document.getElementById("mf").src = "./index.html" + (location.hash || "#/");
+  var mf = document.getElementById("mf");
+  mf.addEventListener("load", function(){
+    try{
+      var s = mf.contentDocument.createElement("style");
+      s.textContent = "html{scrollbar-width:none} html::-webkit-scrollbar{display:none}";
+      mf.contentDocument.head.appendChild(s);
+    }catch(e){}
+  });
+  mf.src = "./index.html" + (location.hash || "#/");
 </script>
 </body>
 </html>
