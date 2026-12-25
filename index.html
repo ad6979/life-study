@@ -870,6 +870,8 @@
     VREFS = [];
     CUR_BOOK = BY_NAME[m.book_name] || null;
     LAST_BOOK = CUR_BOOK;
+    LOCAL_BOOK = null; LOCAL_CH = null; MAIN_CH = null;
+    MAIN_CH = findMainCh(m.paragraphs || []);
     var paras = (m.paragraphs || []).map(function(p, i){
       var t = p[0], x = p[1];
       return '<p class="' + esc(t) + '" data-pi="' + i + '">' + linkify(x) + '</p>';
@@ -1528,12 +1530,12 @@
   var BOOKS = [
     [0,1,"창세기","창"],[0,2,"출애굽기","출"],[0,3,"레위기","레"],[0,4,"민수기","민"],
     [0,5,"신명기","신"],[0,6,"여호수아기","수","여호수아"],[0,7,"사사기","삿"],[0,8,"룻기","룻"],
-    [0,9,"사무엘기상","삼상"],[0,10,"사무엘기하","삼하"],[0,11,"열왕기상","왕상"],[0,12,"열왕기하","왕하"],
-    [0,13,"역대기상","대상"],[0,14,"역대기하","대하"],[0,15,"에스라기","스","에스라"],[0,16,"느헤미야기","느","느헤미야"],
+    [0,9,"사무엘기상","삼상","사무엘상"],[0,10,"사무엘기하","삼하","사무엘하"],[0,11,"열왕기상","왕상"],[0,12,"열왕기하","왕하"],
+    [0,13,"역대기상","대상","역대상"],[0,14,"역대기하","대하","역대하"],[0,15,"에스라기","스","에스라"],[0,16,"느헤미야기","느","느헤미야"],
     [0,17,"에스더기","에","에스더"],[0,18,"욥기","욥"],[0,19,"시편","시"],[0,20,"잠언","잠"],
     [0,21,"전도서","전"],[0,22,"아가","아"],[0,23,"이사야서","사","이사야"],[0,24,"예레미야서","렘","예레미야"],
     [0,25,"예레미야애가","애"],[0,26,"에스겔서","겔","에스겔"],[0,27,"다니엘서","단","다니엘"],[0,28,"호세아서","호","호세아"],
-    [0,29,"요엘서","욜","요엘"],[0,30,"아모스서","암","아모스"],[0,31,"오바댜서","옵","오바댜"],[0,32,"요나서","욘","요나"],
+    [0,29,"요엘서","욜","요엘"],[0,30,"아모스서","암","아모스"],[0,31,"오바댜서","옵","오바댜","오바다"],[0,32,"요나서","욘","요나"],
     [0,33,"미가서","미","미가"],[0,34,"나훔서","나","나훔"],[0,35,"하박국서","합","하박국"],[0,36,"스바냐서","습","스바냐"],
     [0,37,"학개서","학","학개"],[0,38,"스가랴서","슥","스가랴"],[0,39,"말라기서","말","말라기"],
     [1,1,"마태복음","마"],[1,2,"마가복음","막"],[1,3,"누가복음","눅"],[1,4,"요한복음","요"],
@@ -1546,6 +1548,7 @@
   ];
   var BY_NAME = {}, NAME_RE = null, VREFS = [], vToken = 0;
   var CH_CACHE = {}, CUR_BOOK = null, LAST_BOOK = null, REF_RE = null;
+  var LOCAL_BOOK = null, LOCAL_CH = null, MAIN_CH = null;
   var OT_CHAPS = [50,40,27,36,34,24,21,4,31,24,22,25,29,36,10,13,10,42,150,31,12,8,66,52,5,48,12,14,3,9,1,4,7,3,3,3,2,14,4];
   var NT_CHAPS = [28,16,24,21,28,16,16,13,6,6,4,4,5,3,6,4,3,1,13,5,5,3,5,1,1,1,22];
   var DASHES = {"-":1,"–":1,"—":1,"―":1,"－":1,"~":1,"∼":1};
@@ -1559,7 +1562,11 @@
     });
     names.sort(function(a,b){ return b.length - a.length; });
     NAME_RE = new RegExp(names.join("|"), "g");
-    REF_RE = new RegExp(names.join("|") + "|\\d{1,3}\\s*(?::\\s*\\d{1,3}|장\\s*\\d{1,3}\\s*절|편\\s*\\d{1,3}\\s*절)", "g");
+    REF_RE = new RegExp(names.join("|")
+      + "|\\d{1,3}\\s*(?::\\s*\\d{1,3}|장\\s*\\d{1,3}\\s*절|편\\s*\\d{1,3}\\s*절)"
+      + "|\\d{1,3}(?:\\s*[,;·]\\s*\\d{1,3})+\\s*절"
+      + "|\\d{1,3}\\s*(?:[-–—―－~∼]\\s*\\d{1,3}\\s*)?절"
+      + "|\\d{1,3}\\s*[장편]", "g");
   })();
 
   function rvDigit(c){ return c >= "0" && c <= "9"; }
@@ -1652,6 +1659,74 @@
     return {segs:segs, end:end};
   }
 
+  /* remember the book/chapter context of a reference: paragraph-local (LOCAL_*) and the message book's chapter (MAIN_CH) */
+  function noteCtx(info, segs){
+    if(!info || !segs || !segs.length) return;
+    var ch = segs[0].c;
+    LOCAL_BOOK = info; LOCAL_CH = ch;
+    if(MAIN_CH === null && CUR_BOOK && info.ver === CUR_BOOK.ver && info.num === CUR_BOOK.num) MAIN_CH = ch;
+  }
+
+  /* the message's main chapter: from the EPUB's "성경 : ..." line (paragraph kind "ref") when it names the message book */
+  function findMainCh(paras){
+    if(!CUR_BOOK || !paras || !paras.length) return null;
+    if(paras[0][0] !== "ref") return null;
+    var t = String(paras[0][1] || ""), i = t.indexOf(":"), j = t.indexOf("：");
+    if(i < 0 || (j >= 0 && j < i)) i = j;
+    if(i < 0) return null;
+    var s = t.slice(i + 1);
+    NAME_RE.lastIndex = 0;
+    var m = NAME_RE.exec(s);
+    if(!m || s.slice(0, m.index).trim() !== "") return null;
+    var info = BY_NAME[m[0]];
+    if(!info || info.ver !== CUR_BOOK.ver || info.num !== CUR_BOOK.num) return null;
+    var r = rvNum(s, rvSp(s, m.index + m[0].length));
+    if(!r) return null;
+    var c = s.charAt(rvSp(s, r.i));
+    if(!(c === ":" || c === "장" || c === "편" || c === "," || c === ";" || DASHES[c] || rvDigit(c))) return null;
+    if(r.n < 1 || r.n > info.chaps) return null;
+    return r.n;
+  }
+
+  /* standalone verse references: "16절", "16-17절", "16절부터 18절", "16, 17절", "16절과 17절" */
+  function rvVerseSeg(t, i, ch, allowBare){
+    i = rvSp(t, i);
+    var r = rvNum(t, i);
+    if(!r) return null;
+    var n = r.n, k = rvSp(t, r.i);
+    var seg = {c:ch, v:n, ve:null, ce:null};
+    if(t.charAt(k) === "절"){
+      var rg0 = rvEnd(t, k + 1, true);
+      if(rg0){ seg.ve = rg0.ve; seg.ce = rg0.ce; return {seg:seg, i:rg0.i}; }
+      return {seg:seg, i:k + 1};
+    }
+    if(DASHES[t.charAt(k)] || rvAt(t, k, "부터")){
+      var rg = rvEnd(t, k, true);
+      if(!rg) return null;
+      seg.ve = rg.ve; seg.ce = rg.ce;
+      return {seg:seg, i:rg.i};
+    }
+    if(allowBare) return {seg:seg, i:k, bare:true};
+    return null;
+  }
+
+  function rvVerses(t, st, ch){
+    var first = rvVerseSeg(t, st, ch, true);
+    if(!first) return null;
+    var segs = [first.seg], end = first.i, pos = first.i;
+    var best = first.bare ? null : {n:1, end:first.i};
+    for(;;){
+      var k = rvSp(t, pos), c = t.charAt(k);
+      if(c !== "," && c !== ";" && c !== "·" && !rvAt(t, k, "과") && !rvAt(t, k, "와")) break;
+      var nx = rvVerseSeg(t, k + 1, ch, true);
+      if(!nx) break;
+      segs.push(nx.seg); end = nx.i; pos = nx.i;
+      if(!nx.bare) best = {n:segs.length, end:nx.i};
+    }
+    if(!best) return null;
+    return {segs: segs.slice(0, best.n), end: best.end};
+  }
+
   function rvLabel(segs){
     var parts = [], prev = null;
     for(var i=0;i<segs.length;i++){
@@ -1670,16 +1745,40 @@
   function linkify(text){
     text = String(text == null ? "" : text);
     var out = "", last = 0, m;
+    LOCAL_BOOK = null; LOCAL_CH = null;
     REF_RE.lastIndex = 0;
     while((m = REF_RE.exec(text)) !== null){
       var st = m.index, nm = m[0];
-      if(st > 0 && /[가-힣0-9A-Za-z]/.test(text.charAt(st-1))) continue;
+      var prev = st > 0 ? text.charAt(st - 1) : "";
+      if(prev === "제" && (st < 2 || !/[가-힣0-9A-Za-z]/.test(text.charAt(st - 2)))) prev = "";
+      if(prev && /[가-힣0-9A-Za-z]/.test(prev)) continue;
       var info = BY_NAME[nm], pr;
       if(info){
         pr = rvSegs(text, st + nm.length);
-        if(!pr) continue;
+        if(!pr){
+          /* book name followed by a chapter only, e.g. "창세기 6장은", "시편 22편의" */
+          var ci = rvSp(text, st + nm.length), cr = rvNum(text, ci);
+          if(cr){
+            var rk = rvSp(text, cr.i), rc = text.charAt(rk);
+            if((rc === "장" || rc === "편") && cr.n >= 1 && cr.n <= info.chaps){
+              noteCtx(info, [{c:cr.n}]);
+              REF_RE.lastIndex = rk + 1;
+            }
+          }
+          continue;
+        }
         LAST_BOOK = info;
-      } else {
+        noteCtx(info, pr.segs);
+      } else if(/^\d{1,3}\s*[장편]$/.test(nm)){
+        /* chapter only, e.g. "48편에서", "24장에서" (context update only) */
+        var nb = parseInt(nm, 10);
+        var bk = LOCAL_BOOK || LAST_BOOK || CUR_BOOK;
+        if(bk && nb > bk.chaps && CUR_BOOK && nb >= 1 && nb <= CUR_BOOK.chaps) bk = CUR_BOOK;
+        if(bk && nb >= 1 && nb <= bk.chaps){
+          noteCtx(bk, [{c:nb}]);
+        }
+        continue;
+      } else if(/[:장편]/.test(nm)){
         info = LAST_BOOK;
         if(!info) continue;
         pr = rvSegs(text, st);
@@ -1690,6 +1789,15 @@
           LAST_BOOK = CUR_BOOK;
         }
         if(ch0 < 1 || ch0 > info.chaps) continue;
+        noteCtx(info, pr.segs);
+      } else {
+        var cBook = LOCAL_BOOK, cCh = LOCAL_CH;
+        if(!cBook || cCh === null || cCh === undefined){ cBook = CUR_BOOK; cCh = MAIN_CH; }
+        if(!cBook || cCh === null || cCh === undefined) continue;
+        if(cCh < 1 || cCh > cBook.chaps) continue;
+        info = cBook;
+        pr = rvVerses(text, st, cCh);
+        if(!pr) continue;
       }
       out += esc(text.slice(last, st));
       VREFS.push({ver:info.ver, num:info.num, full:info.full, segs:pr.segs,
