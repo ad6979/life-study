@@ -1755,6 +1755,7 @@
       var info = BY_NAME[nm], pr;
       if(info){
         pr = rvSegs(text, st + nm.length);
+        if(!pr && info.chaps === 1) pr = rvVerses(text, st + nm.length, 1);
         if(!pr){
           /* book name followed by a chapter only, e.g. "창세기 6장은", "시편 22편의" */
           var ci = rvSp(text, st + nm.length), cr = rvNum(text, ci);
