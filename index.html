@@ -423,11 +423,38 @@
         renderHome();
       });
     });
+
+    // 최근 읽은 메시지: 홈 → 책 목록 → 메시지 순서로 기록을 깔아
+    // 뒤로가기 한 번이면 책 목록, 한 번 더면 홈으로 가게 한다.
+    var rc = document.querySelector("a.recent");
+    if(rc){
+      rc.addEventListener("click", function(ev){
+        if(ev.button !== 0 || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return;
+        ev.preventDefault();
+        var bh = "#/b/" + recent.b, rh = "#/r/" + recent.b + "/" + recent.n;
+        try{
+          var base = navIdx < 0 ? 0 : navIdx;
+          var b1 = {lsIdx: base + 1}, r2 = {lsIdx: base + 2};
+          history.pushState(b1, "", bh);
+          try{
+            history.pushState(r2, "", rh);
+          }catch(e2){
+            location.hash = rh;
+            return;
+          }
+          navHashes[base + 1] = bh;
+          navHashes[base + 2] = rh;
+          route();
+        }catch(e){
+          location.hash = rh;
+        }
+      });
+    }
   }
 
   /* ---------- book ---------- */
   function showBook(bookId){
-    if(state.view === "read") saveScrollNow();
+    if(state.view === "read") saveScrollNow(readY);
     var b = bookOf(bookId);
     if(!b){ location.hash = "#/"; return; }
     state.view = "book"; state.bookId = bookId; state.book = b; state.tab = b.testament;
@@ -551,7 +578,7 @@
       if(hl){ state.hlTarget = hl; scrollToHl(hl); }
       return;
     }
-    if(state.view === "read") saveScrollNow();
+    if(state.view === "read") saveScrollNow(readY);
     hideBar();
 
     var recent = getRecent();
@@ -896,7 +923,21 @@
       + '</nav></div>';
 
     document.getElementById("app").innerHTML = html;
-    document.getElementById("back2").addEventListener("click", function(){ location.hash = "#/b/" + m.book_id; });
+    document.getElementById("back2").addEventListener("click", function(){
+      var target = "#/b/" + m.book_id;
+      // 직전 기록이 이미 이 책 목록이면 그 항목으로 돌아가고(중복으로 쌓지 않음),
+      // 외부·직접 진입이나 하이라이트에서 온 경우에는 목록으로 이동한다.
+      if(navHashes[navIdx - 1] === target){ history.back(); }
+      else { location.hash = target; }
+    });
+    // 이전/다음: 기록을 새로 쌓지 않고 현재 항목을 바꿔(replace) 뒤로가기가 목록으로 가게 한다.
+    document.querySelectorAll(".pager a").forEach(function(a){
+      a.addEventListener("click", function(ev){
+        if(ev.button !== 0 || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return;
+        ev.preventDefault();
+        goReplace(a.getAttribute("href"));
+      });
+    });
     if(audioTracks) bindAudio(audioTracks);
 
     var prog = document.getElementById("rprog");
@@ -910,6 +951,7 @@
     var bmEl = paintBookmark(m);
 
     requestAnimationFrame(function(){
+      readY = state.restoreY || 0;
       if(state.hlTarget){
         var hid = state.hlTarget;
         state.hlTarget = null;
@@ -943,17 +985,19 @@
   }
 
   var saveT = null;
+  // 읽기 화면에서 마지막으로 본 스크롤 위치. 브라우저 뒤로가기 때 복원된 다른 항목의 위치가 섞이지 않게 이 값을 쓴다.
+  var readY = 0;
   function scheduleSave(){
     if(state.view !== "read" || !state.msg) return;
     clearTimeout(saveT);
     saveT = setTimeout(saveScrollNow, 350);
   }
-  function saveScrollNow(){
+  function saveScrollNow(y){
     if(state.view !== "read" || !state.msg) return;
     var r = getRecent();
     if(!r) return;
     if(r.b === state.msg.book_id && Number(r.n) === Number(state.msg.num)){
-      r.y = Math.round(window.scrollY || 0);
+      r.y = Math.round(typeof y === "number" ? y : (window.scrollY || 0));
       setRecent(r);
     }
   }
@@ -1946,8 +1990,37 @@
   document.getElementById("vBack").addEventListener("click", closeVerse);
 
   /* ---------- routing ---------- */
+  // 기록 항목마다 {lsIdx: n}을 붙여, 지금 항목이 몇 번째인지와 그 앞 항목의 해시를 안다.
+  var navIdx = -1;
+  var navHashes = {};
+  var navPendingReplace = false;
+  function navCurrentIdx(){
+    var s = null;
+    try{ s = history.state; }catch(e){}
+    return (s && typeof s.lsIdx === "number") ? s.lsIdx : null;
+  }
+  // 현재 기록 항목을 바꾸면서 이동(이전/다음 메시지)
+  function goReplace(hash){
+    if(navIdx < 0) navIdx = 0;
+    try{
+      history.replaceState({lsIdx: navIdx}, "", hash);
+      route();
+    }catch(e){
+      navPendingReplace = true;
+      location.replace(hash);
+    }
+  }
   function route(){
     if(rvIsOpen()) closeVerse();
+    var idx = navCurrentIdx();
+    if(idx === null){
+      // 링크 클릭 등으로 새로 쌓인 항목이면 다음 번호를, replace 대체 항목이면 같은 번호를 쓴다.
+      idx = navPendingReplace ? navIdx : navIdx + 1;
+      try{ history.replaceState({lsIdx: idx}, "", location.hash || "#/"); }catch(e){}
+    }
+    navPendingReplace = false;
+    navIdx = idx;
+    navHashes[navIdx] = location.hash || "#/";
     var h = decodeURIComponent((location.hash || "").replace(/^#/, ""));
     var q = {};
     var qi = h.indexOf("?");
@@ -1962,7 +2035,7 @@
       h = h.slice(0, qi);
     }
     var p = h.split("/").filter(Boolean);
-    if(state.view === "read" && !(p[0] === "r")) saveScrollNow();
+    if(state.view === "read" && !(p[0] === "r")) saveScrollNow(readY);
     if(!(state.view === "read" && p[0] === "r" && p[1] === state.bookId && Number(p[2]) === state.num)) stopAudio();
     if(p[0] === "r" && p[1] && p[2] !== undefined){ showRead(p[1], Number(p[2]), q.hl || null); return; }
     if(p[0] === "b" && p[1]){ showBook(p[1]); return; }
@@ -1973,6 +2046,7 @@
   window.addEventListener("hashchange", route);
   window.addEventListener("scroll", function(){
     if(state.view !== "read") return;
+    readY = window.scrollY || 0;
     onScroll();
     scheduleSave();
     var y = window.scrollY || 0;
