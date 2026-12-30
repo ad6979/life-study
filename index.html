@@ -175,7 +175,6 @@
            border:1px solid var(--line); border-radius:20px; padding:4px 11px}
   .tb-chip.on{color:var(--accent); border-color:var(--accent); background:var(--accent-soft); font-weight:600}
   .tb-chip:active{background:var(--accent-soft)}
-  .tb-voice{max-width:138px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; flex:none}
   .tb-unsup{font-size:12.5px; color:var(--muted); letter-spacing:0; margin:0}
 
   /* ---------- TTS 하단 고정 재생바 ---------- */
@@ -207,21 +206,6 @@
   body.tts-dock-on .read-view{padding-bottom:calc(var(--tts-dock-h) + 48px)}
   body.tts-dock-on .hbar{bottom:calc(var(--tts-dock-h) + 18px)}
   body.tts-dock-on .toast{bottom:calc(var(--tts-dock-h) + 26px)}
-
-  /* ---------- 목소리 선택 시트 ---------- */
-  .vs-hint{font-size:12.5px; color:var(--muted); letter-spacing:0; line-height:1.55;
-           margin:0 0 10px; padding:9px 11px; border:1px solid var(--line); border-radius:6px;
-           background:var(--accent-soft)}
-  .vs-list{list-style:none; margin:0; padding:0 0 8px}
-  .vs-list li{border-bottom:1px solid var(--line)}
-  .vs-list li:last-child{border-bottom:0}
-  .vs-item{display:flex; align-items:center; gap:10px; width:100%; text-align:left;
-           padding:12px 2px; font-size:14.5px; letter-spacing:-0.01em; line-height:1.4}
-  .vs-item .vs-nm{flex:1; min-width:0; overflow-wrap:break-word}
-  .vs-item .vs-sub{display:block; font-size:11.5px; color:var(--muted); letter-spacing:0; margin-top:2px}
-  .vs-item .vs-ck{flex:none; width:18px; text-align:center; color:var(--accent); font-weight:700; font-size:13px}
-  .vs-item.on .vs-nm{color:var(--accent); font-weight:600}
-  .vs-item:active{background:var(--accent-soft)}
 
   /* ---------- TTS 읽는 문장 하이라이트 ---------- */
   :root{--tts-bg:#d8eadf}
@@ -363,14 +347,6 @@
   </div>
   <div class="vsheet-body" id="vBody"></div>
   <div class="vsheet-foot"><a id="vLink" href="https://www.rv.or.kr/read_recovery.php" target="_blank" rel="noopener noreferrer">rv.or.kr에서 장 전체 보기</a></div>
-</div>
-<div class="vback" id="voiceBack"></div>
-<div class="vsheet" id="voiceSheet" role="dialog" aria-modal="true" aria-labelledby="voiceTitle" aria-hidden="true">
-  <div class="vsheet-head">
-    <span class="vt" id="voiceTitle">읽는 음성</span>
-    <button class="vx" id="voiceClose" aria-label="닫기">✕</button>
-  </div>
-  <div class="vsheet-body" id="voiceBody"></div>
 </div>
 <div class="tts-dock" id="ttsDock" role="group" aria-label="읽어주기 재생바" aria-hidden="true">
   <div class="tts-dock-in">
@@ -988,7 +964,6 @@
   // runId 토큰으로 cancel() 때문에 뒤늦게 오는 onend·onerror를 가려낸다.
   var LS_TTS_RATE = "ls_tts_rate";          // "1.5"
   var LS_TTS_SKIP = "ls_tts_skip_paren";    // "1" 괄호 제외(기본) / "0" 괄호도 읽기
-  var LS_TTS_VOICE = "ls_tts_voice";        // 선택한 음성의 voiceURI (없으면 자동 추천)
   var TTS_RATES = [1, 1.25, 1.5, 2];
   var TTS_GAP = 60;                          // cancel() 직후 speak()가 씹히는 버그 방지용 짧은 지연(ms)
   var TTS = {
@@ -1142,12 +1117,6 @@
       par.classList.toggle("on", TTS.skipParen);
       par.setAttribute("aria-pressed", TTS.skipParen ? "true" : "false");
     }
-    var voiceBtn = document.getElementById("ttsVoice");
-    if(voiceBtn){
-      voiceBtn.textContent = ttsVoiceLabel();
-      var on = !!ttsStoredVoiceId() && !!ttsFindVoice(ttsStoredVoiceId());
-      voiceBtn.classList.toggle("on", on);
-    }
     var dock = document.getElementById("ttsDock");
     if(dock){
       var show = ttsDockShouldShow();
@@ -1188,10 +1157,6 @@
     if(play){ play.innerHTML = TTS_ICON_PLAY; play.addEventListener("click", ttsToggle); }
     if(stop){ stop.innerHTML = TTS_ICON_STOP; stop.addEventListener("click", ttsStop); }
     if(rate){ rate.addEventListener("click", ttsCycleRate); }
-    var vb = document.getElementById("voiceBack");
-    if(vb) vb.addEventListener("click", closeVoiceSheet);
-    var vc = document.getElementById("voiceClose");
-    if(vc) vc.addEventListener("click", closeVoiceSheet);
   }
 
   function ttsCancelSpeech(){
@@ -1201,152 +1166,34 @@
   }
 
   /* 한국어 음성 중 자연스러운 것 우선 (Google > Neural/Natural > Samsung > 기타, eSpeak류는 뒤로) */
-  function ttsKoVoices(){
-    if(!TTS.supported) return [];
-    var vs = [];
-    try{ vs = speechSynthesis.getVoices() || []; }catch(e){ vs = []; }
-    var out = [], seen = {};
-    for(var i = 0; i < vs.length; i++){
-      var v = vs[i];
-      var lang = String(v.lang || "").toLowerCase().replace("_", "-");
-      if(!(lang === "ko-kr" || lang.indexOf("ko") === 0)) continue;
-      var id = ttsVoiceId(v);
-      if(!id || seen[id]) continue;
-      seen[id] = 1;
-      out.push(v);
-    }
-    return out;
-  }
-  function ttsVoiceId(v){ return String((v && (v.voiceURI || v.name)) || ""); }
-  function ttsStoredVoiceId(){
-    try{ return localStorage.getItem(LS_TTS_VOICE) || ""; }catch(e){ return ""; }
-  }
-  function ttsFindVoice(id){
-    if(!id) return null;
-    var ko = ttsKoVoices();
-    for(var i = 0; i < ko.length; i++){
-      if(ttsVoiceId(ko[i]) === id || ko[i].name === id) return ko[i];
-    }
-    return null;
-  }
-  function ttsVoiceScore(v){
-    var n = String(v.name || "").toLowerCase(), s = 0;
-    if(String(v.lang || "").toLowerCase().replace("_", "-") === "ko-kr") s += 10;
-    if(/google/.test(n)) s += 60;
-    if(/natural|neural|online|premium|enhanced|plus/.test(n)) s += 35;
-    if(/samsung|삼성/.test(n)) s += 25;
-    if(/microsoft|heami|sunhi|yuna|bongjin|gookmin/.test(n)) s += 20;
-    if(/espeak|festival|pico/.test(n)) s -= 200;
-    if(v.localService === false) s += 5;
-    if(v["default"]) s += 1;
-    return s;
-  }
   function ttsPickVoice(){
     if(!TTS.supported) return null;
-    var ko = ttsKoVoices();
+    var vs = [];
+    try{ vs = speechSynthesis.getVoices() || []; }catch(e){ vs = []; }
+    var ko = [];
+    for(var i = 0; i < vs.length; i++){
+      var lang = String(vs[i].lang || "").toLowerCase().replace("_", "-");
+      if(lang === "ko-kr" || lang.indexOf("ko") === 0) ko.push(vs[i]);
+    }
     if(!ko.length) return null;
-    ko.sort(function(a, b){ return ttsVoiceScore(b) - ttsVoiceScore(a); });
+    function score(v){
+      var n = String(v.name || "").toLowerCase(), s = 0;
+      if(String(v.lang || "").toLowerCase().replace("_", "-") === "ko-kr") s += 10;
+      if(/google/.test(n)) s += 60;
+      if(/natural|neural|online|premium|enhanced|plus/.test(n)) s += 35;
+      if(/samsung|삼성/.test(n)) s += 25;
+      if(/microsoft|heami|sunhi|yuna|bongjin|gookmin/.test(n)) s += 20;
+      if(/espeak|festival|pico/.test(n)) s -= 200;
+      if(v.localService === false) s += 5;
+      if(v["default"]) s += 1;
+      return s;
+    }
+    ko.sort(function(a, b){ return score(b) - score(a); });
     return ko[0];
   }
   function ttsVoice(){
-    var id = ttsStoredVoiceId();
-    if(id){
-      var picked = ttsFindVoice(id);
-      if(picked){ TTS.voice = picked; return picked; }
-    }
     if(!TTS.voice) TTS.voice = ttsPickVoice();
     return TTS.voice;
-  }
-  function ttsShortVoiceName(name){
-    var s = String(name || "").replace(/한국어|Korean|TTS/gi, " ").replace(/\s+/g, " ").trim();
-    return s || String(name || "");
-  }
-  function ttsVoiceLabel(){
-    var id = ttsStoredVoiceId();
-    if(!id) return "음성";
-    var v = ttsFindVoice(id);
-    if(!v) return "음성";
-    return "음성 · " + ttsShortVoiceName(v.name || id);
-  }
-
-  /* ---------- 목소리 선택 시트 ---------- */
-  function voiceIsOpen(){
-    var s = document.getElementById("voiceSheet");
-    return !!(s && s.classList.contains("on"));
-  }
-  function syncVlock(){
-    var on = rvIsOpen() || voiceIsOpen();
-    if(on) document.body.classList.add("vlock");
-    else document.body.classList.remove("vlock");
-  }
-  function renderVoiceSheet(){
-    var body = document.getElementById("voiceBody");
-    if(!body) return;
-    var ko = ttsKoVoices();
-    ko.sort(function(a, b){ return ttsVoiceScore(b) - ttsVoiceScore(a); });
-    var stored = ttsStoredVoiceId();
-    var cur = stored ? ttsFindVoice(stored) : null;
-    var autoV = ttsPickVoice();
-    var html = "";
-    if(ko.length <= 1){
-      html += '<p class="vs-hint">' + (ko.length ? "지금은 한국어 음성이 1개뿐이에요. " : "이 기기에는 한국어 음성이 없어요. ")
-        + "기기 설정 → 글자 읽어주기에서 음성을 추가할 수 있어요.</p>";
-    }
-    html += '<ul class="vs-list" role="listbox" aria-label="한국어 음성">';
-    html += '<li><button type="button" class="vs-item' + (!cur ? " on" : "") + '" data-vid="" role="option" aria-selected="' + (!cur ? "true" : "false") + '">'
-      + '<span class="vs-nm">자동 (기본)<span class="vs-sub">기본 추천' + (autoV ? ": " + esc(autoV.name) : "") + '</span></span>'
-      + '<span class="vs-ck">' + (!cur ? "✓" : "") + '</span></button></li>';
-    for(var i = 0; i < ko.length; i++){
-      var v = ko[i], id = ttsVoiceId(v), on = !!(cur && ttsVoiceId(cur) === id);
-      var sub = esc(v.lang || "") + (v.localService === false ? " · 온라인" : "");
-      html += '<li><button type="button" class="vs-item' + (on ? " on" : "") + '" data-vid="' + esc(id) + '" role="option" aria-selected="' + (on ? "true" : "false") + '">'
-        + '<span class="vs-nm">' + esc(v.name || id) + '<span class="vs-sub">' + sub + '</span></span>'
-        + '<span class="vs-ck">' + (on ? "✓" : "") + '</span></button></li>';
-    }
-    html += '</ul>';
-    body.innerHTML = html;
-    Array.prototype.forEach.call(body.querySelectorAll(".vs-item"), function(btn){
-      btn.addEventListener("click", function(){ ttsSelectVoice(btn.getAttribute("data-vid") || ""); });
-    });
-  }
-  function openVoiceSheet(){
-    if(!TTS.supported) return;
-    try{ speechSynthesis.getVoices(); }catch(e){}
-    renderVoiceSheet();
-    var s = document.getElementById("voiceSheet"), b = document.getElementById("voiceBack");
-    if(!s) return;
-    var body = document.getElementById("voiceBody");
-    if(body) body.scrollTop = 0;
-    s.classList.add("on"); if(b) b.classList.add("on");
-    s.setAttribute("aria-hidden", "false");
-    syncVlock();
-  }
-  function closeVoiceSheet(){
-    var s = document.getElementById("voiceSheet"), b = document.getElementById("voiceBack");
-    if(!s) return;
-    s.classList.remove("on"); if(b) b.classList.remove("on");
-    s.setAttribute("aria-hidden", "true");
-    syncVlock();
-  }
-  function ttsSelectVoice(vid){
-    try{
-      if(vid) localStorage.setItem(LS_TTS_VOICE, vid);
-      else localStorage.removeItem(LS_TTS_VOICE);
-    }catch(e){}
-    if(vid){
-      var v = ttsFindVoice(vid);
-      TTS.voice = v || null;
-    } else {
-      TTS.voice = null;   // 자동: 다음 재생부터 점수순 추천 음성
-    }
-    closeVoiceSheet();
-    ttsUI();
-    if(TTS.playing && TTS.qpos >= 0) ttsSpeakQueuePos(TTS.qpos);
-  }
-  function ttsVoicesChanged(){
-    TTS.voice = null;
-    if(voiceIsOpen()) renderVoiceSheet();
-    ttsUI();
   }
 
   function ttsFinish(){
@@ -1478,7 +1325,6 @@
       + '<div class="tbar-row">'
       + '<button type="button" class="tb-chip" id="ttsRate" aria-label="읽기 속도">1.0×</button>'
       + '<button type="button" class="tb-chip on" id="ttsParen" aria-label="괄호 안 읽지 않기" aria-pressed="true">괄호 제외</button>'
-      + '<button type="button" class="tb-chip tb-voice" id="ttsVoice" aria-label="읽는 음성 선택">음성</button>'
       + '</div>'
       + '</div>';
   }
@@ -1501,14 +1347,12 @@
     var next = document.getElementById("ttsNext");
     var rate = document.getElementById("ttsRate");
     var par = document.getElementById("ttsParen");
-    var voice = document.getElementById("ttsVoice");
     if(play) play.addEventListener("click", ttsToggle);
     if(stop) stop.addEventListener("click", ttsStop);
     if(prev) prev.addEventListener("click", function(){ ttsStep(-1); });
     if(next) next.addEventListener("click", function(){ ttsStep(1); });
     if(rate) rate.addEventListener("click", ttsCycleRate);
     if(par) par.addEventListener("click", ttsToggleParen);
-    if(voice) voice.addEventListener("click", openVoiceSheet);
     // v18: 본문 문장 탭 재생은 뺐다. 읽어주기는 맨 위 TTS 바의 재생 버튼(#ttsPlay)으로만 시작한다.
   }
 
@@ -1518,8 +1362,8 @@
     if(!TTS.supported) return;
     try{
       speechSynthesis.getVoices();
-      if(speechSynthesis.addEventListener) speechSynthesis.addEventListener("voiceschanged", ttsVoicesChanged);
-      else speechSynthesis.onvoiceschanged = ttsVoicesChanged;
+      if(speechSynthesis.addEventListener) speechSynthesis.addEventListener("voiceschanged", function(){ TTS.voice = null; });
+      else speechSynthesis.onvoiceschanged = function(){ TTS.voice = null; };
     }catch(e){}
     window.addEventListener("resize", function(){ if(ttsDockHeight()){} });
   }
@@ -2725,7 +2569,7 @@
     vToken++;
     s.classList.remove("on"); b.classList.remove("on");
     s.setAttribute("aria-hidden", "true");
-    syncVlock();
+    document.body.classList.remove("vlock");
   }
   function openVerse(g){
     vToken++;
@@ -2737,7 +2581,7 @@
     body.scrollTop = 0;
     s.classList.add("on"); b.classList.add("on");
     s.setAttribute("aria-hidden", "false");
-    syncVlock();
+    document.body.classList.add("vlock");
     var token = vToken;
     var chs = rvChapters(g.segs);
     Promise.all(chs.map(function(c){ return rvFetchChapter(g.ver, g.num, c); }))
@@ -2777,9 +2621,7 @@
     if(g) openVerse(g);
   });
   document.addEventListener("keydown", function(e){
-    if(e.key !== "Escape") return;
-    if(voiceIsOpen()) closeVoiceSheet();
-    else if(rvIsOpen()) closeVerse();
+    if(e.key === "Escape" && rvIsOpen()) closeVerse();
   });
   document.getElementById("vClose").addEventListener("click", closeVerse);
   document.getElementById("vBack").addEventListener("click", closeVerse);
@@ -2807,7 +2649,6 @@
   }
   function route(){
     if(rvIsOpen()) closeVerse();
-    if(voiceIsOpen()) closeVoiceSheet();
     var idx = navCurrentIdx();
     if(idx === null){
       // 링크 클릭 등으로 새로 쌓인 항목이면 다음 번호를, replace 대체 항목이면 같은 번호를 쓴다.
