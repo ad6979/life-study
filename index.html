@@ -1255,25 +1255,7 @@
     if(next) next.addEventListener("click", function(){ ttsStep(1); });
     if(rate) rate.addEventListener("click", ttsCycleRate);
     if(par) par.addEventListener("click", ttsToggleParen);
-
-    // 본문 문장을 탭하면 그 문장부터 읽는다 (vref·형광펜·책갈피·드래그 선택과 겹치지 않게)
-    body.addEventListener("click", function(e){
-      if(!TTS.supported) return;
-      var t = e.target;
-      if(!t || !t.closest) return;
-      if(t.closest(".vref") || t.closest("mark.hl") || t.closest(".bm")) return;
-      if(HLB.mode) return;
-      var sel = window.getSelection ? window.getSelection() : null;
-      if(sel && !sel.isCollapsed) return;
-      var sp = t.closest(".tts-sent");
-      if(!sp) return;
-      var ai = TTS.all.indexOf(sp);
-      if(ai < 0) return;
-      var qp = -1;
-      for(var k = 0; k < TTS.queue.length; k++){ if(TTS.queue[k] >= ai){ qp = k; break; } }
-      if(qp < 0) return;
-      ttsSpeakQueuePos(qp);
-    });
+    // v18: 본문 문장 탭 재생은 뺐다. 읽어주기는 맨 위 TTS 바의 재생 버튼(#ttsPlay)으로만 시작한다.
   }
 
   function ttsInit(){
@@ -1653,6 +1635,68 @@
     for(var i = 0; i < mk.length; i++) unwrapMark(mk[i]);
   }
 
+  /* v18: 같은 data-hid의 mark.hl 조각들(vref 버튼 등으로 나뉜 경우 포함)을 문서 순서로 모은다 */
+  function hlMarks(hid){
+    var list = Array.prototype.slice.call(document.querySelectorAll('mark.hl[data-hid="' + hid + '"]'));
+    list.sort(function(a, b){
+      if(a === b) return 0;
+      return (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) ? -1 : 1;
+    });
+    return list;
+  }
+  /* 그 조각들 전체를 아우르는 Range */
+  function hlRange(hid){
+    var m = hlMarks(hid);
+    if(!m.length) return null;
+    try{
+      var r = document.createRange();
+      r.setStart(m[0], 0);
+      r.setEnd(m[m.length - 1], m[m.length - 1].childNodes.length);
+      return r;
+    }catch(e){ return null; }
+  }
+  function selectHlMark(hid){
+    var r = hlRange(hid);
+    if(!r) return false;
+    var sel = window.getSelection ? window.getSelection() : null;
+    if(!sel || !sel.removeAllRanges) return false;
+    try{ sel.removeAllRanges(); sel.addRange(r); return true; }
+    catch(e){ return false; }
+  }
+  /* 현재 선택이 이 형광펜 자동 선택 그대로인지 (드래그 핸들로 범위를 바꿨으면 false) */
+  function hlMatchesSel(sel, hid){
+    if(!sel || !sel.rangeCount || sel.isCollapsed) return false;
+    var m = hlMarks(hid);
+    if(!m.length) return false;
+    function inMarks(node){
+      for(var i = 0; i < m.length; i++){ if(m[i] === node || m[i].contains(node)) return true; }
+      return false;
+    }
+    var sr = sel.getRangeAt(0);
+    if(!inMarks(sr.startContainer) || !inMarks(sr.endContainer)) return false;
+    var r = hlRange(hid);
+    return !!(r && sr.toString() === r.toString());
+  }
+  function copyTextFallback(text){
+    try{
+      var ta = document.createElement("textarea");
+      ta.value = text;
+      ta.setAttribute("readonly", "");
+      ta.style.position = "fixed"; ta.style.top = "-1000px"; ta.style.left = "-1000px";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      var prev = window.getSelection ? window.getSelection() : null;
+      var saved = (prev && prev.rangeCount) ? prev.getRangeAt(0).cloneRange() : null;
+      ta.select();
+      try{ ta.setSelectionRange(0, text.length); }catch(e){}
+      var ok = false;
+      try{ ok = document.execCommand("copy"); }catch(e){ ok = false; }
+      if(ta.parentNode) ta.parentNode.removeChild(ta);
+      if(saved && prev){ try{ prev.removeAllRanges(); prev.addRange(saved); }catch(e){} }
+      return ok;
+    }catch(e){ return false; }
+  }
+
   function pulse(el){
     if(!el) return;
     el.classList.remove("hl-pulse");
@@ -1757,10 +1801,13 @@
   function hideBar(){
     var bar = barEl();
     if(!bar || !HLB.mode) return;
+    var wasMark = HLB.mode === "mark";
     bar.classList.remove("on");
     bar.setAttribute("aria-hidden", "true");
     bar.innerHTML = "";
     HLB.mode = null; HLB.hid = null;
+    // 형광펜 바를 닫으면 그때 자동으로 잡아 둔 선택도 함께 풀어 준다
+    if(wasMark) clearSelection();
   }
   function busyBriefly(){
     HLB.busy = true;
@@ -1782,6 +1829,12 @@
     var p = buildPending(sel.getRangeAt(0));
     if(!p){
       if(HLB.mode === "select" && !HLB.busy) hideBar();
+      return;
+    }
+    // 형광펜을 눌러 자동으로 잡은 선택 그대로면 mark 바를 유지한다
+    // (드래그 핸들을 움직여 범위가 바뀌면 아래 일반 선택 바로 넘어간다)
+    if(HLB.mode === "mark" && HLB.hid && hlMatchesSel(sel, HLB.hid)){
+      HLB.pending = null;
       return;
     }
     HLB.pending = p;
@@ -1838,6 +1891,26 @@
     toast("형광펜을 지웠어요");
   }
 
+  function doCopyMark(){
+    var hid = HLB.hid;
+    if(!hid){ hideBar(); return; }
+    var r = hlRange(hid);
+    var text = r ? r.toString() : "";
+    if(!text){
+      var hit = hlAll().filter(function(h){ return h.id === hid; })[0];
+      text = hit ? hit.text : "";
+    }
+    if(!text){ toast("복사할 내용이 없어요"); return; }
+    function done(){ toast("복사했어요"); }
+    function fail(){ toast("복사하지 못했어요"); }
+    if(navigator.clipboard && navigator.clipboard.writeText){
+      navigator.clipboard.writeText(text).then(done, function(){
+        if(copyTextFallback(text)) done(); else fail();
+      });
+    } else if(copyTextFallback(text)) done();
+    else fail();
+  }
+
   function doBookmark(){
     var m = state.msg;
     if(!m){ hideBar(); return; }
@@ -1880,6 +1953,7 @@
       if(act === "paint") doPaint();
       else if(act === "bm") doBookmark();
       else if(act === "bm-del") doDeleteBookmark();
+      else if(act === "copy") doCopyMark();
       else if(act === "del") doDeleteMark();
       else if(act === "close") hideBar();
     });
@@ -1910,8 +1984,17 @@
       if(HLB.mode === "mark" || HLB.mode === "bm") hideBar();
       return;
     }
-    HLB.hid = mk.getAttribute("data-hid");
-    showBar("mark", '<button type="button" data-act="del">형광펜 지우기</button>'
+    var hid = mk.getAttribute("data-hid");
+    var selNow = window.getSelection ? window.getSelection() : null;
+    if(selNow && selNow.rangeCount && !selNow.isCollapsed){
+      // 사용자가 직접 드래그해 선택 중이면 방해하지 않는다(이 형광펜 자동 선택 유지인 경우만 예외)
+      if(!(HLB.mode === "mark" && HLB.hid === hid && hlMatchesSel(selNow, hid))) return;
+    }
+    HLB.hid = hid;
+    selectHlMark(hid);
+    showBar("mark", '<button type="button" data-act="copy">복사</button>'
+      + '<span class="sep"></span>'
+      + '<button type="button" data-act="del">형광펜 지우기</button>'
       + '<span class="sep"></span>'
       + '<button type="button" data-act="close">닫기</button>');
   });
